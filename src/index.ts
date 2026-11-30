@@ -288,6 +288,7 @@ export type {
   OpenAIChatCompletionResponse,
   OpenAIChatCompletionChoice,
   OpenAIChatCompletionChunk,
+  OpenAIChatCompletionChunkToolCall,
 } from "./openai-compat";
 
 // Anthropic-compatible API
