@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.6.1] - 2026-12-02
+
 ### Fixed — paid requests follow redirects only on their own origin (reported in an outside threat model)
 
 - Wallet-rail requests used `fetch`'s default redirect mode. Node's fetch
