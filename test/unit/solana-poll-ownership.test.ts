@@ -328,7 +328,7 @@ describe("Solana music and image polls never pay", () => {
   });
 });
 
-describe("fallback to x-payment polling, once per job", () => {
+describe("fallback to x-payment polling, logged once per job", () => {
   it("video: a 400 'Invalid job id' on the proof poll falls back and is logged", async () => {
     let paidPolls = 0;
     const calls = stubFetch((call) => {
@@ -339,10 +339,11 @@ describe("fallback to x-payment polling, once per job", () => {
         : res(200, { status: "completed", data: [{ url: "u" }], payment: { status: "settled" } });
     });
     const client = new SolanaLLMClient({ privateKey: SOL_KEY });
-    const out = await follow(client)({ id: "v", poll_url: "/api/v1/videos/generations/v" }, 10_000, "video", 1);
+    // 800ms budget: paid polls at least 100ms apart, the proof retried every 40ms between them.
+    const out = await follow(client)({ id: "v", poll_url: "/api/v1/videos/generations/v" }, 800, "video", 40);
     expect(out.status).toBe("completed");
-    expect(calls.filter(hasProof)).toHaveLength(1);   // never retried
-    expect(signed).toHaveLength(2);                   // the old path signs every poll
+    expect(calls.filter(hasProof).length).toBeGreaterThan(1); // retried between paid polls
+    expect(signed).toHaveLength(2);                           // one per paid poll
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toMatch(/video job v: .*HTTP 400.*falling back to x-payment polling/);
     expect(client.getSpending().calls).toBe(1);

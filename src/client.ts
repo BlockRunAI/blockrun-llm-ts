@@ -126,6 +126,7 @@ import {
   validateResourceUrl,
   buildPaymentRejectedError,
   namesEarlierResult,
+  resolveMaxCostPerCall,
 } from "./validation";
 import { logCost } from "./cost-log";
 import { USER_AGENT } from "./version";
@@ -183,6 +184,8 @@ export class LLMClient {
   private sessionCalls: number = 0;
   private modelPricingCache: Map<string, ModelPricing> | null = null;
   private modelPricingPromise: Promise<Map<string, ModelPricing>> | null = null;
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
 
   // Pre-auth cache: avoids the 402 round-trip on repeat requests to the same model.
   // Key = "endpoint:model", value = cached payment header + timestamp + the
@@ -203,6 +206,7 @@ export class LLMClient {
    * @param options - Client configuration options (optional if BLOCKRUN_API_KEY, BASE_CHAIN_WALLET_KEY or BLOCKRUN_WALLET_KEY is set)
    */
   constructor(options: LLMClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       // Get private key from options or environment variable (browser-safe check).
@@ -765,6 +769,7 @@ export class LLMClient {
         ),
         resourceDescription: details.resource?.description || "BlockRun AI API call",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
         asset: details.asset,
         extensions,
@@ -902,6 +907,7 @@ export class LLMClient {
         ),
         resourceDescription: details.resource?.description || "BlockRun AI API call",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
         asset: details.asset,
         extensions,
@@ -1174,6 +1180,7 @@ export class LLMClient {
         ),
         resourceDescription: details.resource?.description || "BlockRun AI API call",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
         asset: details.asset,
         extensions,
@@ -1335,6 +1342,7 @@ export class LLMClient {
         ),
         resourceDescription: details.resource?.description || "BlockRun AI API call",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
         asset: details.asset,
         extensions,

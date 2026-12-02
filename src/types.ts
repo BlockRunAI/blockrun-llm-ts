@@ -236,7 +236,7 @@ export interface ImageModel {
   type?: "llm" | "image"; // For listAllModels()
 }
 
-export interface ImageClientOptions extends ApiKeyOptions {
+export interface ImageClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -385,7 +385,32 @@ export interface PaymentRequired {
   extensions?: Record<string, unknown>;
 }
 
-export interface LLMClientOptions extends ApiKeyOptions {
+/**
+ * Opt-in spend ceiling, shared by every client that signs x402 payments.
+ *
+ * Ignored in API-key mode, where nothing is signed: account spend is governed
+ * by the account's own limits at https://user.blockrun.ai.
+ */
+export interface SpendLimitOptions {
+  /**
+   * The most one payment may cost, in USD. A 402 that asks for more is refused
+   * with {@link SpendLimitError} before anything is signed or sent, so nothing
+   * settles. Unset (the default) signs whatever the gateway quotes.
+   *
+   * Checked against the amount actually signed, on every exact payment this
+   * client signs: the first payment of a call and any re-sign it makes. Must be
+   * a positive, finite number.
+   *
+   * Solana batch settlement (`SolanaLLMClient`'s `batch` option): a call is
+   * charged what it cost, at most the ceiling its 402 quotes, and that ceiling
+   * is checked against this limit before the payer signs or opens anything.
+   * The channel deposit is a different thing: refundable escrow that can be
+   * several calls' worth, bounded by `batch.maxDeposit`, not by this limit.
+   */
+  maxCostPerCall?: number;
+}
+
+export interface LLMClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x). Optional if BASE_CHAIN_WALLET_KEY (or BLOCKRUN_WALLET_KEY) is set. */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -683,7 +708,7 @@ export interface AudioModel {
   type: "audio";
 }
 
-export interface MusicClientOptions extends ApiKeyOptions {
+export interface MusicClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -719,7 +744,7 @@ export interface SpeechResponse {
   txHash?: string;
 }
 
-export interface SpeechClientOptions extends ApiKeyOptions {
+export interface SpeechClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -782,7 +807,7 @@ export interface VoiceInfo {
 
 // Multi-chain RPC types (/v1/rpc/{network})
 
-export interface RpcClientOptions extends ApiKeyOptions {
+export interface RpcClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -840,7 +865,7 @@ export type VoicePreset =
 /** Bland.ai conversation model tier. */
 export type CallModel = "base" | "enhanced" | "turbo";
 
-export interface VoiceClientOptions extends ApiKeyOptions {
+export interface VoiceClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -947,7 +972,7 @@ export interface VideoModel {
   type: "video";
 }
 
-export interface VideoClientOptions extends ApiKeyOptions {
+export interface VideoClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -1259,13 +1284,13 @@ export interface ListOptions extends PriceOptions {
 
 // Client option bags for the new standalone clients.
 
-export interface SearchClientOptions extends ApiKeyOptions {
+export interface SearchClientOptions extends ApiKeyOptions, SpendLimitOptions {
   privateKey?: `0x${string}` | string;
   apiUrl?: string;
   timeout?: number;
 }
 
-export interface PriceClientOptions extends ApiKeyOptions {
+export interface PriceClientOptions extends ApiKeyOptions, SpendLimitOptions {
   privateKey?: `0x${string}` | string;
   apiUrl?: string;
   timeout?: number;
@@ -1274,7 +1299,7 @@ export interface PriceClientOptions extends ApiKeyOptions {
 }
 
 /** @deprecated Surf is retired; see {@link SurfClient}. */
-export interface SurfClientOptions extends ApiKeyOptions {
+export interface SurfClientOptions extends ApiKeyOptions, SpendLimitOptions {
   privateKey?: `0x${string}` | string;
   apiUrl?: string;
   timeout?: number;
@@ -1282,7 +1307,7 @@ export interface SurfClientOptions extends ApiKeyOptions {
 
 // ─── Phone (Twilio-backed lookup + number provisioning via x402) ───────
 
-export interface PhoneClientOptions extends ApiKeyOptions {
+export interface PhoneClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -1361,7 +1386,7 @@ export interface PhoneReleaseResponse {
 
 // ─── Virtual Portrait enrollment (Token360-backed, via x402) ───────────
 
-export interface PortraitClientOptions extends ApiKeyOptions {
+export interface PortraitClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key (hex string starting with 0x) */
   privateKey?: `0x${string}` | string;
   /** API endpoint URL (default: https://blockrun.ai/api) */
@@ -1421,7 +1446,7 @@ export interface PortraitEnrollResponse {
   txHash?: string;
 }
 
-export interface BlockrunClientOptions extends ApiKeyOptions {
+export interface BlockrunClientOptions extends ApiKeyOptions, SpendLimitOptions {
   privateKey?: `0x${string}` | string;
   apiUrl?: string;
   /** Per-HTTP-call timeout in ms (default 60000). For long-running poll() jobs,
@@ -1528,6 +1553,32 @@ export class PaymentError extends BlockrunError {
     this.name = "PaymentError";
     if (options?.statusCode !== undefined) this.statusCode = options.statusCode;
     if (options?.response !== undefined) this.response = options.response;
+  }
+}
+
+/**
+ * The gateway asked for more than the client's `maxCostPerCall`, so the SDK
+ * refused to sign. Raised before anything is signed or sent: no authorization
+ * exists, nothing can settle, and no money moved.
+ *
+ * Extends {@link PaymentError}, so existing `instanceof PaymentError` checks
+ * keep catching it. It is never a transient error, so smart routing does not
+ * fall back to another model on it: trying a different model after declining
+ * on cost would defeat the limit. Mirrors the Python SDK's `SpendLimitError`.
+ */
+export class SpendLimitError extends PaymentError {
+  /** What the gateway asked for, in USD. */
+  readonly quotedUsd: number;
+  /** The per-call limit that refused it, in USD. */
+  readonly limitUsd: number;
+  /** Which limit refused it. Only the per-call limit exists in this SDK. */
+  readonly scope = "call" as const;
+
+  constructor(message: string, options: { quotedUsd: number; limitUsd: number }) {
+    super(message);
+    this.name = "SpendLimitError";
+    this.quotedUsd = options.quotedUsd;
+    this.limitUsd = options.limitUsd;
   }
 }
 

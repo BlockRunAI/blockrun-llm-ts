@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+### Added
+
+- `maxCostPerCall` (USD) on every client that signs payments (`LLMClient`,
+  `SolanaLLMClient`, `OpenAI`, `AnthropicClient`, `BlockrunClient` and the
+  media and service clients). A 402 that asks for more throws the new
+  `SpendLimitError` (a `PaymentError`, with `quotedUsd`, `limitUsd`, `scope`)
+  before anything is signed or sent. It is checked on the signed amount in both
+  exact signers, so it covers every payment and re-sign a call makes. Under
+  Solana batch settlement it is checked against the call's quoted ceiling
+  before the payer signs or opens anything; the channel deposit is refundable
+  escrow and stays bounded by `batch.maxDeposit`. Opt-in; unset keeps today's
+  behavior. `createPaymentPayload` / `createSolanaPaymentPayload` take the same
+  limit as `maxAmount` (USDC micro-units).
+
+### Fixed — payment terms and poll bounds (reported in an outside threat model)
+
+- Both exact signers refuse an authorization lifetime outside (0, 3600]
+  seconds (`MAX_AUTHORIZATION_SECONDS`) instead of signing whatever
+  `maxTimeoutSeconds` the 402 (plus a client's 600s floor) asked for. A
+  numeric-string value is read as its number: it used to concatenate onto the
+  timestamp. BlockRun's gateways ask for 300s, 600s on media.
+- `VideoClient` and `BlockrunClient` follow a 202's `poll_url` only on the API
+  origin. An off-origin URL used to receive the call's PAYMENT-SIGNATURE (and,
+  on video, could ask for re-signs).
+- `VideoClient` re-signs mid-poll only for the submit's amount, payee and
+  network, and only once the previous authorization's `validBefore` has passed:
+  on the gateway's `PAYMENT_WINDOW_TOO_SHORT` (its 120s verify floor, which
+  answers a ~10 minute render about 480s after signing) or within 180s of
+  expiry, it waits for `validBefore` and then signs. Any other 402 while the
+  authorization is live is raised as the refusal it is.
+- Solana media polls (`followSolanaJob`): `Retry-After` never waits less than
+  the poll interval (`Retry-After: 0` spun the loop, signing every turn in
+  the x-payment fallback); each poll payment must match the submit's amount and
+  payee; one job signs at most 8 poll payments, spread at least
+  `budget / 8` apart with the free ownership proof retried between them (a
+  proof answered again ends the paid polling); proofs are dated on the
+  gateway's clock from its `Date` header, so a skewed local clock no longer
+  forces the fallback; a paid 503/504 spends a refusal only for a finished
+  video's payment (where it may already have settled), not for a fallback poll
+  the signature cap already bounds. Errors carry the raw poll URL, the job id
+  and the exact `x-poll-*` proof to resume by hand. Matches the Go SDK.
+
 ### Docs
 
 - BlockRun's testnet (`testnet.blockrun.ai`, Base Sepolia) was retired on

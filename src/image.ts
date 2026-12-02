@@ -40,6 +40,7 @@ import {
   validateResourceUrl,
   buildPaymentRejectedError,
   paymentRejectedErrorFromBody,
+  resolveMaxCostPerCall,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -76,6 +77,8 @@ export class ImageClient {
   private timeout: number;
   private sessionTotalUsd: number = 0;
   private sessionCalls: number = 0;
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
 
   /**
    * Initialize the BlockRun Image client.
@@ -83,6 +86,7 @@ export class ImageClient {
    * @param options - Client configuration options
    */
   constructor(options: ImageClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       // Get private key from options or environment variable
@@ -323,6 +327,7 @@ export class ImageClient {
         resourceDescription:
           details.resource?.description || "BlockRun Image Generation",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
         asset: details.asset,
         extensions,

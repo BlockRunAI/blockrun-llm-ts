@@ -1808,7 +1808,7 @@ function replayDoubt(outcome: SendOutcome): Extract<SendOutcome, { kind: "charge
 }
 
 /** A 402's server-signed batch accept naming an operator the caller trusts. */
-function trustedBatchAccepts(paymentRequired: PaymentRequired, operators: string[]): PaymentRequirement[] {
+export function trustedBatchAccepts(paymentRequired: PaymentRequired, operators: string[]): PaymentRequirement[] {
   return (paymentRequired.accepts ?? []).filter((candidate) => {
     const extra = candidate.extra as { voucherSigner?: unknown; operator?: unknown } | undefined;
     return candidate.scheme === BATCH_SCHEME && extra?.voucherSigner === "server" && operators.includes(extra.operator as string);

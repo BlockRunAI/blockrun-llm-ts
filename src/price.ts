@@ -44,6 +44,7 @@ import {
   validateApiUrl,
   sanitizeErrorResponse,
   buildPaymentRejectedError,
+  resolveMaxCostPerCall,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -57,7 +58,11 @@ export class PriceClient {
   private apiUrl: string;
   private timeout: number;
 
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
+
   constructor(options: PriceClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     const envKey =
       typeof process !== "undefined" && process.env
@@ -234,6 +239,7 @@ export class PriceClient {
         resourceUrl: details.resource?.url || url,
         resourceDescription: details.resource?.description || "BlockRun Price Data",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
       }
     );

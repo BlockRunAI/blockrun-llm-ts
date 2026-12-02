@@ -32,10 +32,11 @@ import type {
   ToolCall,
   ToolChoice,
   ReasoningEffort,
+  SpendLimitOptions,
 } from "./types";
 
 // OpenAI-compatible types
-export interface OpenAIClientOptions extends ApiKeyOptions {
+export interface OpenAIClientOptions extends ApiKeyOptions, SpendLimitOptions {
   /** EVM wallet private key for explicit wallet mode. */
   walletKey?: `0x${string}` | string;
   /** Alternative: use privateKey like LLMClient */
@@ -320,6 +321,7 @@ export class OpenAI {
       apiKey: options.apiKey,
       apiUrl,
       timeout,
+      maxCostPerCall: options.maxCostPerCall,
     });
 
     this.chat = new Chat(this.client, apiUrl, timeout);

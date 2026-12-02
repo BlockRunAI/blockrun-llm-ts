@@ -46,6 +46,68 @@ export function pollJobIdFromUrl(pollUrl: string): string {
   return decodeURIComponent(segment);
 }
 
+/** sol's POLL_AUTH_MAX_SKEW_S: how far a proof's timestamp may sit from the gateway's clock. */
+export const POLL_AUTH_MAX_SKEW_S = 300;
+
+/**
+ * The smallest skew {@link PollClock} corrects for. A Date header has
+ * one-second resolution and arrives after a network trip, so a smaller offset
+ * is noise; anything under it is far inside {@link POLL_AUTH_MAX_SKEW_S}.
+ */
+const POLL_CLOCK_MIN_CORRECTION_MS = 60_000;
+
+/**
+ * Dates ownership proofs on the gateway's clock rather than the local one.
+ *
+ * A local clock more than {@link POLL_AUTH_MAX_SKEW_S} off makes the gateway
+ * refuse every proof as stale, which would push a job onto pay-per-poll for
+ * nothing. Every response carries the gateway's clock in its `Date` header
+ * (the paid submit's included), so the first proof is already corrected.
+ * Mirrors the Go SDK's pollClock.
+ */
+export class PollClock {
+  private offsetMs = 0;
+
+  /** The local time shifted onto the gateway's clock, in ms. */
+  now(): number {
+    return Date.now() + this.offsetMs;
+  }
+
+  /**
+   * Read a response's `Date` header and report whether the correction
+   * changed. Offsets under a minute count as none, so a well-synced machine
+   * signs exactly as before.
+   */
+  observe(headers: Headers | undefined): boolean {
+    const raw = headers?.get("date");
+    if (!raw) return false;
+    const served = Date.parse(raw);
+    if (!Number.isFinite(served)) return false;
+    let offset = Math.round((served - Date.now()) / 1000) * 1000;
+    if (Math.abs(offset) < POLL_CLOCK_MIN_CORRECTION_MS) offset = 0;
+    if (Math.abs(offset - this.offsetMs) < POLL_CLOCK_MIN_CORRECTION_MS / 2) return false;
+    this.offsetMs = offset;
+    return true;
+  }
+}
+
+/**
+ * How to fetch a job by hand once the SDK has stopped following it: the poll
+ * URL, the job id the proof signs, and the exact proof. The SDK has no public
+ * resume call, so this is the way back to a job that is already paid for.
+ */
+export function pollProofResumeSteps(kind: PollKind, jobId: string, pollUrl: string): string {
+  const steps =
+    `To resume job ${jobId}: GET ${pollUrl} with headers ${POLL_AUTH_HEADERS.wallet} (the paying wallet's ` +
+    `base58 public key), ${POLL_AUTH_HEADERS.timestamp} (unix seconds, within ${POLL_AUTH_MAX_SKEW_S}s of the ` +
+    `gateway's clock: check this machine's clock) and ${POLL_AUTH_HEADERS.signature} (base58 ed25519 ` +
+    `signature by that wallet over "${pollAuthMessage(kind, jobId, 0).replace(/:0$/, ":<unix seconds>")}"). ` +
+    `Repeat until it answers status "completed" or "failed".`;
+  return kind === "video"
+    ? `${steps} When the clip is ready that GET answers 402: pay it once, from the same wallet, to receive it.`
+    : steps;
+}
+
 // RFC 8410 PKCS#8 prefix for an Ed25519 private key; the 32-byte seed follows.
 const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 

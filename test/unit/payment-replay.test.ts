@@ -194,10 +194,14 @@ describe("PAYMENT_REPLAY on a poll", () => {
     expectOneAuthorization(gw);
   });
 
-  it("video (control): a non-replay mid-poll 402 keeps the documented re-sign", async () => {
+  it("video (control): a non-replay 402 once the 600s authorization has expired keeps the documented re-sign", async () => {
     const done = () =>
       json(200, { id: "job_1", status: "completed", created: 1, model: "xai/grok-imagine-video", data: [{ url: "https://x/v.mp4" }] });
-    const gw = new Gateway([job202("videos"), () => json(402, { error: "Payment verification failed" }), done]);
+    // 121 polls at 5s carry the job past the 600s authorization; only then
+    // does the 402 read as expiry. (A 402 while it is still live is a refusal:
+    // test/unit/video-resign.test.ts.)
+    const inProgress = Array.from({ length: 121 }, () => () => json(202, { id: "job_1", status: "in_progress" }));
+    const gw = new Gateway([job202("videos"), ...inProgress, () => json(402, { error: "Payment verification failed" }), done]);
     const { error } = await run(gw, calls.video);
     expect(error).toBeUndefined();
     expect(gw.challenges).toBe(2);

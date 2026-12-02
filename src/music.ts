@@ -38,6 +38,7 @@ import {
   sanitizeErrorResponse,
   buildPaymentRejectedError,
   paymentRejectedErrorFromBody,
+  resolveMaxCostPerCall,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -77,7 +78,11 @@ export class MusicClient {
   private sessionTotalUsd: number = 0;
   private sessionCalls: number = 0;
 
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
+
   constructor(options: MusicClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       const envKey =
@@ -203,6 +208,7 @@ export class MusicClient {
         resourceUrl: details.resource?.url || `${this.apiUrl}/v1/audio/generations`,
         resourceDescription: details.resource?.description || "BlockRun Music Generation",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
       }
     );

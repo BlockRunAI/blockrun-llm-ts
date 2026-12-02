@@ -6,7 +6,7 @@
  */
 
 import { signTypedData } from "viem/accounts";
-import type { PaymentRequired, ResourceInfo } from "./types";
+import { PaymentError, SpendLimitError, type PaymentRequired, type ResourceInfo } from "./types";
 import { loadSolanaWeb3, loadSplToken } from "./solana-deps.js";
 import { bs58 } from "./bs58";
 
@@ -287,10 +287,85 @@ function withBuilderCodeServiceCode(
   return merged;
 }
 
+/** The lifetime an authorization gets when the 402 states none. */
+const DEFAULT_AUTHORIZATION_SECONDS = 300;
+
+/**
+ * The longest lifetime this SDK will sign an authorization for, in seconds.
+ *
+ * BlockRun's gateways ask for 300s, 600s on media routes that settle when an
+ * async job finishes, and 3600s only for a Solana batch-settlement channel
+ * (which `@x402/svm` signs, not this module). An authorization can be spent by
+ * whoever holds it until it expires, so a 402 (or a caller's floor on top of
+ * one) that asks for longer is refused instead of signed.
+ */
+export const MAX_AUTHORIZATION_SECONDS = 3600;
+
+/**
+ * The lifetime to sign, or a refusal. `0`/unset means the 300s default, as it
+ * always has; anything else must be a whole number of seconds in
+ * (0, {@link MAX_AUTHORIZATION_SECONDS}]. A numeric string (a 402 that quotes
+ * the field as text) is read as its number: added to a timestamp unconverted,
+ * it concatenated into a validBefore centuries out.
+ */
+function authorizationSeconds(requested: number | string | undefined): number {
+  const raw = requested || DEFAULT_AUTHORIZATION_SECONDS;
+  const seconds = typeof raw === "string" && /^[0-9]+$/.test(raw.trim()) ? Number(raw.trim()) : raw;
+  if (
+    typeof seconds !== "number" ||
+    !Number.isInteger(seconds) ||
+    seconds <= 0 ||
+    seconds > MAX_AUTHORIZATION_SECONDS
+  ) {
+    throw new PaymentError(
+      `Refusing to sign: the payment asks for an authorization valid for ${JSON.stringify(requested)} seconds, ` +
+        `outside the 1-${MAX_AUTHORIZATION_SECONDS}s this SDK signs. Nothing was signed or sent.`
+    );
+  }
+  return seconds;
+}
+
+/**
+ * Refuse an amount over the caller's per-call limit, before anything is
+ * signed. `maxAmount` is in USDC micro-units, like `amount`.
+ */
+export function assertWithinSpendLimit(amount: string, maxAmount: bigint | undefined): void {
+  if (maxAmount === undefined) return;
+  let value: bigint;
+  try {
+    value = BigInt(amount);
+  } catch {
+    throw new PaymentError(
+      `Refusing to sign: the payment amount ${JSON.stringify(amount)} is not a whole number of USDC micro-units. ` +
+        `Nothing was signed or sent.`
+    );
+  }
+  if (value > maxAmount) {
+    const quotedUsd = Number(value) / 1e6;
+    const limitUsd = Number(maxAmount) / 1e6;
+    throw new SpendLimitError(
+      `Refused a $${quotedUsd.toFixed(6)} payment: it exceeds the per-call limit of $${limitUsd.toFixed(6)} ` +
+        `(maxCostPerCall). Nothing was signed or sent, and nothing was charged. Raise maxCostPerCall to allow it.`,
+      { quotedUsd, limitUsd }
+    );
+  }
+}
+
 export interface CreatePaymentOptions {
   resourceUrl?: string;
   resourceDescription?: string;
+  /**
+   * How long the signed authorization stays valid, in seconds (default 300).
+   * Must be in (0, {@link MAX_AUTHORIZATION_SECONDS}]; anything else is
+   * refused and nothing is signed.
+   */
   maxTimeoutSeconds?: number;
+  /**
+   * The most this payment may be for, in USDC micro-units (6 decimals). A
+   * larger `amount` throws {@link SpendLimitError} and nothing is signed.
+   * Clients set it from their `maxCostPerCall` option.
+   */
+  maxAmount?: bigint;
   /** The 402's `extra`. Echoed nowhere: the domain comes from EVM_NETWORKS. */
   extra?: { name?: string; version?: string };
   /** The 402's `asset`. Checked against the network's USDC; a mismatch is refused. */
@@ -317,9 +392,13 @@ export async function createPaymentPayload(
   network: string = "eip155:8453",
   options: CreatePaymentOptions = {}
 ): Promise<string> {
+  // Both refusals come before anything is signed.
+  const lifetime = authorizationSeconds(options.maxTimeoutSeconds);
+  assertWithinSpendLimit(amount, options.maxAmount);
+
   const now = Math.floor(Date.now() / 1000);
   const validAfter = now - 600; // 10 minutes before (allows for clock skew)
-  const validBefore = now + (options.maxTimeoutSeconds || 300);
+  const validBefore = now + lifetime;
   const nonce = createNonce();
 
   // The domain is the SDK's own value for the 402's network — NEVER the 402's
@@ -363,7 +442,7 @@ export async function createPaymentPayload(
       amount,
       asset: net.usdc,
       payTo: recipient,
-      maxTimeoutSeconds: options.maxTimeoutSeconds || 300,
+      maxTimeoutSeconds: lifetime,
       extra: { name: net.domain.name, version: net.domain.version },
     },
     payload: {
@@ -387,7 +466,17 @@ export async function createPaymentPayload(
 export interface CreateSolanaPaymentOptions {
   resourceUrl?: string;
   resourceDescription?: string;
+  /**
+   * The lifetime echoed in `accepted.maxTimeoutSeconds` (default 300). Must be
+   * in (0, {@link MAX_AUTHORIZATION_SECONDS}]; anything else is refused and
+   * nothing is signed.
+   */
   maxTimeoutSeconds?: number;
+  /**
+   * The most this payment may be for, in USDC micro-units (6 decimals). A
+   * larger `amount` throws {@link SpendLimitError} and nothing is signed.
+   */
+  maxAmount?: bigint;
   /**
    * The 402 accept's `extra`, echoed back as `accepted.extra`. When it carries
    * a valid `recentBlockhash`, the transaction is signed on that blockhash
@@ -443,6 +532,10 @@ export async function createSolanaPaymentPayload(
   feePayer: string,
   options: CreateSolanaPaymentOptions = {}
 ): Promise<string> {
+  // Both refusals come before anything is loaded, built or signed.
+  const lifetime = authorizationSeconds(options.maxTimeoutSeconds);
+  assertWithinSpendLimit(amount, options.maxAmount);
+
   // Dynamic import to avoid bundling Solana deps when not needed. These are
   // optional PEER dependencies — npm does not install them, so the loaders turn
   // a bare ERR_MODULE_NOT_FOUND into an actionable message.
@@ -580,7 +673,7 @@ export async function createSolanaPaymentPayload(
       amount,
       asset: USDC_SOLANA,
       payTo: recipient,
-      maxTimeoutSeconds: options.maxTimeoutSeconds || 300,
+      maxTimeoutSeconds: lifetime,
       extra: options.extra || { feePayer },
     },
     payload: {
