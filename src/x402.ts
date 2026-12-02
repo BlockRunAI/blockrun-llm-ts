@@ -326,20 +326,27 @@ function authorizationSeconds(requested: number | string | undefined): number {
 }
 
 /**
- * Refuse an amount over the caller's per-call limit, before anything is
- * signed. `maxAmount` is in USDC micro-units, like `amount`.
+ * The payment amount as USDC micro-units, or a refusal. Only a plain decimal
+ * string of digits is accepted (the x402 wire format). `BigInt()` alone is far
+ * looser: it reads `["5000000"]` (an array), `"0x4c4b40"`, `" 5000000 "` and
+ * `true` as numbers, so a 402 whose amount a caller's own price check could not
+ * parse (and therefore skipped) still got signed for whatever it asked.
+ */
+export function paymentAmountUnits(amount: unknown): bigint {
+  if (typeof amount === "string" && /^[0-9]+$/.test(amount)) return BigInt(amount);
+  throw new PaymentError(
+    `Refusing to sign: the payment amount ${JSON.stringify(amount)} is not a whole number of USDC micro-units. ` +
+      `Nothing was signed or sent.`
+  );
+}
+
+/**
+ * Refuse an unreadable amount, or one over the caller's per-call limit, before
+ * anything is signed. `maxAmount` is in USDC micro-units, like `amount`.
  */
 export function assertWithinSpendLimit(amount: string, maxAmount: bigint | undefined): void {
+  const value = paymentAmountUnits(amount);
   if (maxAmount === undefined) return;
-  let value: bigint;
-  try {
-    value = BigInt(amount);
-  } catch {
-    throw new PaymentError(
-      `Refusing to sign: the payment amount ${JSON.stringify(amount)} is not a whole number of USDC micro-units. ` +
-        `Nothing was signed or sent.`
-    );
-  }
   if (value > maxAmount) {
     const quotedUsd = Number(value) / 1e6;
     const limitUsd = Number(maxAmount) / 1e6;
@@ -421,7 +428,7 @@ export async function createPaymentPayload(
     message: {
       from: fromAddress as `0x${string}`,
       to: recipient as `0x${string}`,
-      value: BigInt(amount),
+      value: paymentAmountUnits(amount),
       validAfter: BigInt(validAfter),
       validBefore: BigInt(validBefore),
       nonce,
@@ -575,7 +582,7 @@ export async function createSolanaPaymentPayload(
     tokenMint,
     destinationATA,
     ownerPubkey,
-    BigInt(amount),
+    paymentAmountUnits(amount),
     SOLANA_USDC_DECIMALS
   );
 

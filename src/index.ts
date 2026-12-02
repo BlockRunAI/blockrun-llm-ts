@@ -208,6 +208,7 @@ export {
   extractPaymentDetails,
   type CreatePaymentOptions,
   MAX_AUTHORIZATION_SECONDS,
+  paymentAmountUnits,
 } from "./x402";
 export { MAX_REDIRECT_HOPS } from "./gateway-fetch";
 
