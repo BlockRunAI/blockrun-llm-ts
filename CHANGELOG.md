@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-02
+
 ### Added
 
 - `maxCostPerCall` (USD) on every client that signs payments (`LLMClient`,
