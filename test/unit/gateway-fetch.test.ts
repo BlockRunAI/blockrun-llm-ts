@@ -257,7 +257,7 @@ describe("gatewayFetch", () => {
       gatewayFetch(`${gateway.url}/v1/x`, {
         method: "POST",
         headers: PAID,
-        body: chunks() as unknown as BodyInit,
+        body: chunks() as unknown as RequestInit["body"],
         duplex: "half",
       } as RequestInit)
     );
