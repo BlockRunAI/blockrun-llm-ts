@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.6.2] - 2026-12-02
+
 ### Fixed — the signers refuse an amount that is not a plain decimal string
 
 - `createPaymentPayload` and `createSolanaPaymentPayload` converted the 402's
