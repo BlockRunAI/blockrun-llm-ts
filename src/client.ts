@@ -2,6 +2,7 @@ import { toWireSearchParameters, toWireTools } from "./search-wire";
 import { settlementSkipped, withCost } from "./receipt";
 import { buildDecisionsBody } from "./decisions";
 import { accountErrorDisposition, resolveApiKeyAuth, requireWallet, type ApiKeyAuth } from "./api-key.js";
+import { gatewayFetch } from "./gateway-fetch.js";
 /**
  * BlockRun LLM Client - Main SDK entry point.
  *
@@ -1416,7 +1417,7 @@ export class LLMClient {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await (this.apiAuth ? this.apiAuth.fetch.bind(this.apiAuth) : fetch)(url, {
+      const response = await (this.apiAuth ? this.apiAuth.fetch.bind(this.apiAuth) : gatewayFetch)(url, {
         ...options,
         signal: controller.signal,
       });

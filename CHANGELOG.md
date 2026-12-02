@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+### Fixed — paid requests follow redirects only on their own origin (reported in an outside threat model)
+
+- Wallet-rail requests used `fetch`'s default redirect mode. Node's fetch
+  forwards custom headers across origins (only `Authorization` is stripped),
+  so a 30x from the gateway path carried the signed `PAYMENT-SIGNATURE` /
+  `X-PAYMENT` (a live EIP-3009 authorization or Solana transaction) to
+  whatever host the `Location` named, and a 307/308 re-sent the body with it.
+  Every wallet-rail gateway request now goes through one helper
+  (`src/gateway-fetch.ts`) that follows redirects by hand and only on the
+  request's own origin: a redirect to another scheme, host or port is refused
+  before anything is sent there; a 307/308 is followed with its method,
+  headers and body (the gateway answers a trailing slash with a same-origin
+  308); a 301/302/303 on a POST is refused, since following it would re-send
+  the call as a bodiless GET; at most `MAX_REDIRECT_HOPS` (5) hops; the
+  caller's signal and timeout ride every hop. A refusal throws the new
+  `RedirectRefusedError` (a `PaymentError`, with `reason`, `from`,
+  `location`, `paid`), tagged `"paid-or-in-doubt"` when the request carried a
+  payment, so smart routing does not fall back and sign again.
+- Covers `LLMClient` (chat, streams, raw calls), `SolanaLLMClient` (exact and
+  batch sends, polls, the batch receipt lookup, the batch refund probe and the
+  refund voucher `@x402/svm` sends), `AnthropicClient`'s x402 fetch,
+  `BlockrunClient` (including the unpaid first POST, whose body can carry a
+  Polymarket deposit authorization), `ImageClient` (including job polls),
+  `VideoClient`, `MusicClient`, `SpeechClient`, `VoiceClient`, `PhoneClient`,
+  `PortraitClient`, `SearchClient`, `PriceClient`, `RpcClient` and
+  `SurfClient`. A guard test fails if any `fetch` in `src/` bypasses the
+  helper outside a short list of payment-free calls (RPC reads, and the
+  account rail, which already refuses redirects).
+
 ## [4.6.0] - 2026-12-02
 
 ### Added

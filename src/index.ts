@@ -185,6 +185,8 @@ export {
   PaymentError,
   PaymentReplayError,
   SpendLimitError,
+  RedirectRefusedError,
+  type RedirectRefusal,
   PAYMENT_REPLAY,
   type WalletAuthChallenge,
   RetiredEndpointError,
@@ -207,6 +209,7 @@ export {
   type CreatePaymentOptions,
   MAX_AUTHORIZATION_SECONDS,
 } from "./x402";
+export { MAX_REDIRECT_HOPS } from "./gateway-fetch";
 
 // Wallet management utilities
 export {

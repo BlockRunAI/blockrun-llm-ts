@@ -1,4 +1,5 @@
 import { resolveApiKeyAuth, requireWallet, type ApiKeyAuth } from "./api-key.js";
+import { gatewayFetch } from "./gateway-fetch.js";
 /**
  * BlockRun Image Client - Generate images via x402 micropayments.
  *
@@ -484,7 +485,7 @@ export class ImageClient {
     const timeoutId = setTimeout(() => controller.abort(), this.timeout);
 
     try {
-      const response = await (this.apiAuth ? this.apiAuth.fetch.bind(this.apiAuth) : fetch)(url, {
+      const response = await (this.apiAuth ? this.apiAuth.fetch.bind(this.apiAuth) : gatewayFetch)(url, {
         ...options,
         signal: controller.signal,
       });

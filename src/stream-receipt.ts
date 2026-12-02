@@ -15,6 +15,8 @@
  * payment the client signed.
  */
 
+import { gatewayFetch } from "./gateway-fetch";
+
 /** Request header that asks the gateway for the receipt as a final SSE event. */
 export const STREAM_RECEIPT_HEADER = "X-BlockRun-Stream-Receipt";
 const RECEIPT_EVENT = "payment-response";
@@ -121,7 +123,8 @@ export async function lookupReceipt(
   paymentHeader: string,
   opts: { fetch?: typeof fetch; attempts?: number; delayMs?: number; sleep?: (ms: number) => Promise<void> } = {}
 ): Promise<ReceiptLookup | undefined> {
-  const doFetch = opts.fetch ?? fetch;
+  // The body carries the payment header: never let a redirect take it off the gateway.
+  const doFetch = opts.fetch ?? gatewayFetch;
   const attempts = opts.attempts ?? 8;
   const delayMs = opts.delayMs ?? 2_000;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));

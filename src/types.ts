@@ -1582,6 +1582,62 @@ export class SpendLimitError extends PaymentError {
   }
 }
 
+/** Why the SDK refused to follow a redirect. See {@link RedirectRefusedError}. */
+export type RedirectRefusal =
+  /** The `Location` names another origin (scheme, host or port). */
+  | "cross_origin"
+  /** A 301/302/303 on a request with a body: following would turn it into a bodiless GET. */
+  | "method_change"
+  /** More than `MAX_REDIRECT_HOPS` redirects for one request. */
+  | "too_many_redirects"
+  /** The `Location` header could not be parsed as a URL. */
+  | "invalid_location"
+  /** A 307/308 asked to re-send a streamed body, which cannot be read twice. */
+  | "unreplayable_body";
+
+/**
+ * The SDK refused to follow a gateway redirect.
+ *
+ * Every wallet-rail gateway request (any of them may carry a signed payment,
+ * in a header or in its body) follows redirects only on the origin it was
+ * sent to. `fetch` would forward `PAYMENT-SIGNATURE` / `X-PAYMENT` to any host
+ * a `Location` names (it strips only `Authorization` across origins), and a
+ * 307/308 would re-send the body too. So a redirect off the origin is refused
+ * before anything is sent to the other host: the payment was not sent there.
+ *
+ * A 301/302/303 on a request with a body is refused as well (following it
+ * would change the method to GET and drop the body), and so is a chain longer
+ * than `MAX_REDIRECT_HOPS`.
+ *
+ * `paid` is true when the refused request carried a payment header. That
+ * payment reached the request's own origin, which answered with the redirect,
+ * so the error is tagged `"paid-or-in-doubt"` (see `retryDisposition`) and
+ * smart routing does not fall back and sign a second payment. `statusCode` is
+ * the redirect's status. Extends {@link PaymentError}.
+ */
+export class RedirectRefusedError extends PaymentError {
+  /** Why the redirect was refused. */
+  readonly reason: RedirectRefusal;
+  /** The URL that answered with the redirect. */
+  readonly from: string;
+  /** Where the redirect pointed (resolved against `from`), when it parsed. */
+  readonly location?: string;
+  /** Whether the refused request carried a payment header. */
+  readonly paid: boolean;
+
+  constructor(
+    message: string,
+    options: { reason: RedirectRefusal; statusCode: number; from: string; location?: string; paid: boolean }
+  ) {
+    super(message, { statusCode: options.statusCode });
+    this.name = "RedirectRefusedError";
+    this.reason = options.reason;
+    this.from = options.from;
+    if (options.location !== undefined) this.location = options.location;
+    this.paid = options.paid;
+  }
+}
+
 /** The gateway's `code` for a payment authorization it has already seen. */
 export const PAYMENT_REPLAY = "PAYMENT_REPLAY" as const;
 
