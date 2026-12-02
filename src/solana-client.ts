@@ -51,15 +51,16 @@ import {
   type ModelPricing,
 } from "./router-adapter";
 import {
+  assertWithinSpendLimit,
   createSolanaPaymentPayload,
   parsePaymentRequired,
   extractPaymentDetails,
   SOLANA_NETWORK,
 } from "./x402";
 import { solanaKeyToBytes, solanaPublicKey } from "./solana-wallet";
-import { pollJobIdFromUrl, signPollOwnership, type PollKind } from "./poll-ownership";
+import { PollClock, pollJobIdFromUrl, pollProofResumeSteps, signPollOwnership, type PollKind } from "./poll-ownership";
 import { isEventStream, lookupReceipt, readReceiptEvent, STREAM_RECEIPT_HEADER, withoutReceiptEvent } from "./stream-receipt";
-import { BATCH_SCHEME, SolanaBatchPayer, withPaymentIdentifier, type Rechallenge, type SolanaBatchOptions, type SolanaBatchStats } from "./solana-batch";
+import { BATCH_SCHEME, SolanaBatchPayer, trustedBatchAccepts, withPaymentIdentifier, type Rechallenge, type SolanaBatchOptions, type SolanaBatchStats } from "./solana-batch";
 import type { PaymentRequired, SpendLimitOptions } from "./types";
 import {
   resolveMaxCostPerCall,
@@ -396,6 +397,8 @@ export class SolanaLLMClient {
   private modelPricingCache: Map<string, ModelPricing> | null = null;
   private modelPricingPromise: Promise<Map<string, ModelPricing>> | null = null;
   private batchPayer?: SolanaBatchPayer;
+  /** The batch operators this client trusts (its payer's), to read the ceiling the payer would pay. */
+  private batchOperators?: string[];
   /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
   private maxAmount?: bigint;
 
@@ -434,6 +437,30 @@ export class SolanaLLMClient {
         rpcUrl: this.rpcUrl,
         rpcHeaders: this.rpcHeaders,
       });
+      this.batchOperators = [...options.batch.operators];
+    }
+  }
+
+  /**
+   * Refuse a batch-settlement call whose per-call ceiling is over
+   * `maxCostPerCall`, before the payer signs or sends anything.
+   *
+   * A batch call is charged what it cost, at most the ceiling its accept
+   * quotes (`amount`), so a ceiling within the limit bounds the charge. Checked
+   * on the accepts the payer would use (server-signed, a trusted operator), on
+   * the first challenge and on every fresh one the payer asks for. The channel
+   * deposit is refundable escrow, bounded by `batch.maxDeposit`, not by this.
+   */
+  private assertBatchCeilingWithinLimit(paymentRequired: PaymentRequired): void {
+    if (this.maxAmount === undefined || !this.batchOperators) return;
+    for (const accept of trustedBatchAccepts(paymentRequired, this.batchOperators)) {
+      const ceiling = accept.amount || accept.maxAmountRequired;
+      if (!ceiling) continue; // the payer refuses an accept with no amount on its own
+      try {
+        assertWithinSpendLimit(ceiling, this.maxAmount);
+      } catch (error) {
+        throw withDisposition(error, "unpaid");
+      }
     }
   }
 
@@ -816,6 +843,8 @@ export class SolanaLLMClient {
     const headers = { "Content-Type": "application/json", "User-Agent": USER_AGENT, [STREAM_RECEIPT_HEADER]: "1" };
     let handOff!: (response: Response) => void;
     const handedOff = new Promise<Response>((resolve) => { handOff = resolve; });
+    // maxCostPerCall bounds the batch ceiling too, before the payer signs anything.
+    this.assertBatchCeilingWithinLimit(paymentRequired);
     const attempt = this.batchPayer!.pay(
       paymentRequired,
       async (paymentHeaders) => {
@@ -837,7 +866,9 @@ export class SolanaLLMClient {
         const challenge = await this.sendUnpaid(url, { method: "POST", headers, body: requestBody });
         if (challenge.status === 402) {
           try {
-            return { kind: "challenge", paymentRequired: await this.readPaymentRequired(challenge) };
+            const fresh = await this.readPaymentRequired(challenge);
+            this.assertBatchCeilingWithinLimit(fresh);
+            return { kind: "challenge", paymentRequired: fresh };
           } catch (error) {
             throw withDisposition(error, "unpaid");
           }
@@ -1332,6 +1363,8 @@ export class SolanaLLMClient {
           }
           let exactRequired = paymentRequired;
           if (this.batchPayer && staleRetries === 0) {
+            // maxCostPerCall bounds the batch ceiling too, before the payer signs anything.
+            this.assertBatchCeilingWithinLimit(paymentRequired);
             const batch = await this.batchPayer.pay(
               paymentRequired,
               (paymentHeaders) =>
@@ -1350,7 +1383,9 @@ export class SolanaLLMClient {
                 }, timeoutMs);
                 if (challenge.status === 402) {
                   try {
-                    return { kind: "challenge", paymentRequired: await this.readPaymentRequired(challenge) };
+                    const fresh = await this.readPaymentRequired(challenge);
+                    this.assertBatchCeilingWithinLimit(fresh);
+                    return { kind: "challenge", paymentRequired: fresh };
                   } catch (error) {
                     throw withDisposition(error, "unpaid");
                   }
@@ -1467,25 +1502,34 @@ export class SolanaLLMClient {
    *   Retry-After — the gateway's per-job settlement claim makes a later fresh
    *   payment safe — up to `MAX_PAID_POLL_REFUSALS` times.
    *
-   * **Fallback, once per job:** if the gateway refuses the proof with its "no
-   * such job" answer (video 400, image/music 404) or answers it with a plain
-   * payment challenge (a gateway or job that predates poll proofs), the rest of
-   * this job is polled the old way — an x-payment signed per poll, which the
-   * gateway verifies against the job's payer and does not charge until a video
-   * completes. Logged to stderr; never switches back.
+   * **Proofs on the gateway's clock:** each proof is dated by {@link PollClock},
+   * corrected from the `Date` header of the submit and of every answer, so a
+   * local clock more than 300s off does not get every proof refused. A refusal
+   * whose `Date` moves the correction is retried with a re-dated proof first.
+   *
+   * **Fallback, bounded and spaced:** if the gateway refuses the proof with its
+   * "no such job" answer (video 400, image/music 404) or answers it with a plain
+   * payment challenge (a gateway or job that predates poll proofs), the job is
+   * also polled the old way: an x-payment signed on the poll, which the gateway
+   * verifies against the job's payer and does not charge until a video
+   * completes. Those paid polls are spread across the budget (at least
+   * `budgetMs / MAX_SIGNED_POLLS_PER_JOB` apart), the free proof is retried
+   * between them, and a proof that is answered again ends the paid polling.
+   * Logged to stderr once. Mirrors the Go SDK.
    *
    * **Bounds on what polls sign:** every poll payment must be for the submit's
-   * amount and payee (`submitTerms`; without it, the first signed poll's); a
-   * job signs at most `MAX_SIGNED_POLLS_PER_JOB` poll payments; a paid poll
-   * answered 503/504 spends a refusal; and no Retry-After waits less than
-   * `intervalMs`.
+   * amount and payee (`submit.terms`; without it, the first signed poll's); a
+   * job signs at most `MAX_SIGNED_POLLS_PER_JOB` poll payments, after which only
+   * proofs are sent; no Retry-After waits less than `intervalMs`. Errors carry
+   * the raw poll URL, the job id and the proof to fetch the job by hand
+   * ({@link pollProofResumeSteps}).
    */
   private async followSolanaJob(
     submitBody: Record<string, unknown>,
     budgetMs: number,
     kind: PollKind,
     intervalMs = kind === "video" ? VIDEO_POLL_INTERVAL_MS : 2_000,
-    submitTerms?: SolanaPaymentTerms
+    submit: { terms?: SolanaPaymentTerms; headers?: Headers } = {}
   ): Promise<Record<string, unknown>> {
     const id = submitBody.id as string | undefined;
     const pollPath = submitBody.poll_url as string | undefined;
@@ -1496,26 +1540,35 @@ export class SolanaLLMClient {
 
     const deadline = Date.now() + budgetMs;
     let lastStatus = (submitBody.status as string) || "queued";
-    let ownershipPolls = true;
     let waitMs = intervalMs;
     let paidRefusalsLeft = MAX_PAID_POLL_REFUSALS;
     // Every payment a poll signs must be for the amount and payee the job was
     // submitted on. Without the submit's terms (a direct call), the first
     // signed poll's terms pin the rest.
-    let pinnedTerms = submitTerms;
+    let pinnedTerms = submit.terms;
+    // Proofs are dated on the gateway's clock, starting from the submit's own Date header.
+    const clock = new PollClock();
+    clock.observe(submit.headers);
+    // Whether the last proof sent was refused. While it is, a poll may take the
+    // old paying flow, within the bound and spacing below; a proof that is
+    // answered again clears it.
+    let proofRefused = false;
+    let loggedFallback = false;
+    // Every payment signed on this job's polls, the one that pays for a finished
+    // video included. Each is a complete transfer that could be settled.
     let signedPolls = 0;
+    // Paid fallback polls are spread across the budget rather than spent in the
+    // first seconds: an honest job that simply takes longer than a few polls
+    // must not be abandoned for want of signatures.
+    const paidPollSpacingMs = Math.max(intervalMs, Math.floor(budgetMs / MAX_SIGNED_POLLS_PER_JOB));
+    let nextPaidAt = 0;
+    const canPayPoll = (): boolean =>
+      proofRefused && signedPolls < MAX_SIGNED_POLLS_PER_JOB && Date.now() >= nextPaidAt;
     // Video only: the cost of the payment last sent on a poll of this job, booked once on delivery.
     let videoCostUsd: number | undefined;
     // Video only: a payment for the FINISHED job reached the gateway (pending-poll payments are only verified).
     let settleAttempted = false;
 
-    const fallBack = (why: string): void => {
-      ownershipPolls = false;
-      waitMs = 0;
-      console.warn(
-        `[@blockrun/llm] ${kind} job ${id}: ${why}; falling back to x-payment polling for this job`
-      );
-    };
     const deliver = (data: Record<string, unknown>, response: Response): Record<string, unknown> => {
       if (kind === "video") {
         if (videoCostUsd !== undefined) this.recordSettlement(videoCostUsd, response);
@@ -1539,48 +1592,67 @@ export class SolanaLLMClient {
           ? "A payment for the finished video was sent and may still settle."
           : "Nothing was charged: a video is charged only when a completed poll is paid."
         : "The submit was already paid.";
+    /** Where the job stands and exactly how to fetch it by hand: there is no public resume call. */
+    const resumeNote = (): string =>
+      `${billingNote()} Resume the job by polling ${pollUrl} with the same wallet before submitting again. ` +
+      pollProofResumeSteps(kind, jobId, pollUrl);
     /** Stop following a job whose money may already have moved, saying where it stands. */
     const paidJobError = (why: string): Error =>
-      withDisposition(
-        new PaymentError(
-          `${why} ${billingNote()} Resume the job by polling ${pollUrl} with the same wallet ` +
-            `before submitting again.`
-        ),
-        "paid-or-in-doubt"
-      );
+      withDisposition(new PaymentError(`${why} ${resumeNote()}`), "paid-or-in-doubt");
 
     while (Date.now() < deadline) {
       if (waitMs > 0) await sleep(Math.min(waitMs, Math.max(0, deadline - Date.now())));
       waitMs = intervalMs;
 
+      // The old flow (an unpaid GET for a challenge, then a paid poll) runs only
+      // while the proof is refused, and only when a paid slot is free.
+      // Otherwise the poll carries the free ownership proof.
+      const legacy = canPayPoll();
       // The 402 this poll will be paid against, when it is paid at all.
       let challenge: Response | undefined;
 
-      if (ownershipPolls) {
-        const proof = signPollOwnership(await solanaKeyToBytes(this.privateKey), kind, jobId);
+      if (!legacy) {
+        const proof = signPollOwnership(await solanaKeyToBytes(this.privateKey), kind, jobId, clock.now());
         const polled = await this.fetchWithTimeout(pollUrl, {
           method: "GET",
           headers: { "User-Agent": USER_AGENT, ...proof },
         });
+        const clockMoved = clock.observe(polled.headers);
         const data = await readJsonOrEmpty(polled);
 
-        if (polled.status === 402) {
-          if (kind === "video" && data.status === "completed") {
-            // Finished and unpaid: this challenge is the one payment for the job.
-            lastStatus = "completed";
-            settleAttempted = true;
-            challenge = new Response(JSON.stringify(data), { status: 402, headers: polled.headers });
-          } else {
-            fallBack(
-              kind === "image"
-                ? "the gateway asks for a payment on this poll (a batch-billed job, or a gateway without poll proofs)"
-                : "the gateway answered the poll proof with a payment challenge (a gateway without poll proofs)"
-            );
+        const finishedUnpaidVideo = polled.status === 402 && kind === "video" && data.status === "completed";
+        const refused = !finishedUnpaidVideo && (polled.status === 402 || polled.status === (kind === "video" ? 400 : 404));
+        if (refused) {
+          if (clockMoved) {
+            // The refusal's Date shows this machine's clock is off: the proof was
+            // stale, not wrong. Re-sign it on the corrected clock before paying.
+            waitMs = 0;
             continue;
           }
-        } else if (polled.status === (kind === "video" ? 400 : 404)) {
-          fallBack(`the gateway refused the poll proof (HTTP ${polled.status})`);
+          proofRefused = true;
+          if (!loggedFallback) {
+            loggedFallback = true;
+            const why = polled.status === 402
+              ? kind === "image"
+                ? "the gateway asks for a payment on this poll (a batch-billed job, or a gateway without poll proofs)"
+                : "the gateway answered the poll proof with a payment challenge (a gateway without poll proofs)"
+              : `the gateway refused the poll proof (HTTP ${polled.status})`;
+            console.warn(
+              `[@blockrun/llm] ${kind} job ${id}: ${why}; falling back to x-payment polling for this job ` +
+                `(at most ${MAX_SIGNED_POLLS_PER_JOB} payments, the proof is retried between them)`
+            );
+          }
+          if (canPayPoll()) waitMs = 0;
           continue;
+        }
+        // The proof was answered: no payment is needed from here on.
+        proofRefused = false;
+
+        if (finishedUnpaidVideo) {
+          // Finished and unpaid: this challenge is the one payment for the job.
+          lastStatus = "completed";
+          settleAttempted = true;
+          challenge = new Response(JSON.stringify(data), { status: 402, headers: polled.headers });
         } else {
           lastStatus = (data.status as string) || lastStatus;
           failIfFailed(data, polled.status);
@@ -1599,6 +1671,7 @@ export class SolanaLLMClient {
           method: "GET",
           headers: { "User-Agent": USER_AGENT },
         });
+        clock.observe(unpaid.headers);
         if (unpaid.status === 200) {
           // already settled on an earlier poll: URLs come back idempotently
           return deliver((await unpaid.json()) as Record<string, unknown>, unpaid);
@@ -1611,6 +1684,7 @@ export class SolanaLLMClient {
         challenge = unpaid;
       }
 
+      // Reached by a finished video's payment only: fallback polls are gated by canPayPoll.
       if (signedPolls >= MAX_SIGNED_POLLS_PER_JOB) {
         throw paidJobError(
           `Stopped after signing ${MAX_SIGNED_POLLS_PER_JOB} payments on the polls of ${kind} job ${id}, ` +
@@ -1631,6 +1705,7 @@ export class SolanaLLMClient {
         throw error;
       }
       signedPolls++;
+      if (legacy) nextPaidAt = Date.now() + paidPollSpacingMs;
       pinnedTerms ??= signed.terms;
       const { paymentPayload, costUsd } = signed;
       if (kind === "video") videoCostUsd = costUsd;
@@ -1645,20 +1720,19 @@ export class SolanaLLMClient {
         // The payment may have reached the gateway and settled, with only the
         // answer lost. Do not give up on a job that may be paid for: the next
         // poll reads the job's settlement record (200 already_settled) or, if it
-        // never settled, asks again.
+        // never settled, asks again. As with a 503/504 below, only a finished
+        // video's payment (`!legacy`) spends a refusal; a fallback poll's is
+        // bounded by the signature cap and its spacing.
         if (kind === "video" && lastStatus === "completed") settleAttempted = true;
-        if (--paidRefusalsLeft <= 0) {
-          throw withDisposition(
-            new PaymentError(
-              `Paid poll failed in transit (${error instanceof Error ? error.message : String(error)}). ` +
-                `The payment may have settled: resume the job by polling ${pollUrl} with the same wallet ` +
-                `before submitting again.`
-            ),
-            "paid-or-in-doubt"
+        if (!legacy && --paidRefusalsLeft <= 0) {
+          throw paidJobError(
+            `Paid poll failed in transit (${error instanceof Error ? error.message : String(error)}). ` +
+              `The payment may have settled.`
           );
         }
         continue;
       }
+      clock.observe(paid.headers);
 
       const data = await readJsonOrEmpty(paid);
       lastStatus = (data.status as string) || lastStatus;
@@ -1693,13 +1767,9 @@ export class SolanaLLMClient {
         // Wait as told, then poll again.
         settleAttempted = true;
         if (--paidRefusalsLeft <= 0) {
-          throw withDisposition(
-            new PaymentError(
-              `Payment for the finished video did not settle after ${MAX_PAID_POLL_REFUSALS} attempts ` +
-                `(last: ${(data.error as string) || "HTTP 402"}). It may still settle: resume the job by ` +
-                `polling ${pollUrl} with the same wallet before submitting again.`
-            ),
-            "paid-or-in-doubt"
+          throw paidJobError(
+            `Payment for the finished video did not settle after ${MAX_PAID_POLL_REFUSALS} attempts ` +
+              `(last: ${(data.error as string) || "HTTP 402"}).`
           );
         }
         waitMs = nextPollWaitMs(paid, intervalMs);
@@ -1711,10 +1781,14 @@ export class SolanaLLMClient {
       if (!isPendingPollStatus(paid.status) && paid.status !== 200) {
         throw new APIError(`Poll failed: ${paid.status}`, paid.status, sanitizeErrorResponse(data));
       }
-      // A 503/504 to a SIGNED poll counts against the job like a refusal: the
-      // payment reached the gateway with no verdict, and the next turn would
-      // sign another. Only a 202 says the job is simply not done.
-      if (paid.status === 503 || paid.status === 504) {
+      // The rule for a 503/504 to a SIGNED poll: it spends a refusal only for a
+      // finished video's payment reached through the proof (`!legacy`). That
+      // payment settles the job, the gateway gave no verdict on it, and the next
+      // proof poll would sign another, so only this count stops a run of them
+      // (a double-charge guard). A fallback poll's payment is bounded by
+      // MAX_SIGNED_POLLS_PER_JOB and its spacing instead; a transient 503/504
+      // there must not abandon a job that may already be paid for.
+      if (!legacy && (paid.status === 503 || paid.status === 504)) {
         if (kind === "video" && lastStatus === "completed") settleAttempted = true;
         if (--paidRefusalsLeft <= 0) {
           throw paidJobError(
@@ -1726,11 +1800,15 @@ export class SolanaLLMClient {
       waitMs = nextPollWaitMs(paid, intervalMs);
     }
 
+    const refusedNote = proofRefused
+      ? `; the gateway refused the poll-ownership proof, and ${signedPolls} of at most ` +
+        `${MAX_SIGNED_POLLS_PER_JOB} paid polls were sent`
+      : "";
     throw new APIError(
-      `Job did not complete within ${Math.round(budgetMs / 1000)}s (last status: ${lastStatus}). ` +
-        `${billingNote()} Resume by polling the same poll_url with the same wallet before submitting again.`,
+      `Job did not complete within ${Math.round(budgetMs / 1000)}s (last status: ${lastStatus}${refusedNote}). ` +
+        resumeNote(),
       504,
-      { id, last_status: lastStatus, poll_url: pollUrl }
+      { id, job_id: jobId, last_status: lastStatus, poll_url: pollUrl }
     );
   }
 
@@ -1993,7 +2071,10 @@ export class SolanaLLMClient {
       if (kind !== "video") this.recordSettlement(costUsd, retryResponse);
       const submitted = (await retryResponse.json()) as Record<string, unknown>;
       // Every payment a poll of this job signs must match the submit's terms.
-      return this.followSolanaJob(submitted, media.pollBudgetMs ?? this.timeout, kind, undefined, terms);
+      return this.followSolanaJob(submitted, media.pollBudgetMs ?? this.timeout, kind, undefined, {
+        terms,
+        headers: retryResponse.headers,
+      });
     }
 
     this.recordSettlement(costUsd, retryResponse);

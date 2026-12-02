@@ -329,7 +329,7 @@ function authorizationSeconds(requested: number | string | undefined): number {
  * Refuse an amount over the caller's per-call limit, before anything is
  * signed. `maxAmount` is in USDC micro-units, like `amount`.
  */
-function assertWithinSpendLimit(amount: string, maxAmount: bigint | undefined): void {
+export function assertWithinSpendLimit(amount: string, maxAmount: bigint | undefined): void {
   if (maxAmount === undefined) return;
   let value: bigint;
   try {

@@ -105,6 +105,13 @@ await client.closeBatchChannel();
   unsupported encoding), or the installed `@x402/svm` lays out channel
   accounts differently from what the SDK decodes, it signs no top-up and the
   call pays `exact` (`channel_unreadable`), keeping the record.
+- **Per-call limit.** With the client's `maxCostPerCall` set, a call whose
+  trusted batch accept quotes a ceiling (`amount`) above it raises
+  `SpendLimitError` (`"unpaid"`) before the payer reads the channel store,
+  signs or sends anything; the same check runs on every fresh challenge the
+  payer asks for after a 429 wait. The ceiling bounds what one call can be
+  charged. The deposit does not count against `maxCostPerCall`: it is
+  refundable escrow, often several calls' worth, bounded by `maxDeposit`.
 - **Key rotation.** `operators` accepts a list so an old and new BlockRun key can
   overlap during a controlled rotation.
 - **Server-signed channels only.** Batch pays only into server-signed

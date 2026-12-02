@@ -33,7 +33,7 @@ import {
   SolanaBatchPayer,
   type SolanaBatchEvent,
 } from "../../src/solana-batch";
-import { APIError, retryDisposition } from "../../src/types";
+import { APIError, SpendLimitError, retryDisposition } from "../../src/types";
 import type { ModelPricing } from "../../src/router-adapter";
 
 /**
@@ -6090,6 +6090,51 @@ describe("SolanaLLMClient batch-settlement", () => {
     expect(() => new SolanaLLMClient({ privateKey: TEST_BS58_KEY, batch: { operators: [] } })).toThrow(
       "batch.operators"
     );
+  });
+
+  describe("maxCostPerCall bounds the batch ceiling", () => {
+    const capped = (maxCostPerCall: number) =>
+      new SolanaLLMClient({
+        privateKey: TEST_BS58_KEY,
+        rpcUrl: RPC_URL,
+        maxCostPerCall,
+        batch: { operators: [operator.address], channelStore: path.join(tmp, "channels.json") },
+      });
+
+    it.each([
+      ["chat", (c: SolanaLLMClient) => c.chat("openai/gpt-4o-mini", "gm")],
+      ["stream", async (c: SolanaLLMClient) => {
+        const body = { model: "openai/gpt-4o-mini", messages: [{ role: "user", content: "gm" }], stream: true };
+        for await (const _chunk of c.stream("/v1/chat/completions", body)) break;
+      }],
+    ])("%s: a ceiling over the limit is refused before the payer signs or opens anything", async (_label, call) => {
+      const c = capped(0.004); // the ceiling is 5000 micro-USDC = $0.005
+      const exact = stubExact(c);
+      gateway.push(() => quote402([exactAccept(), batchAccept(operator.address)]));
+      const err = await call(c).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SpendLimitError);
+      expect(err).toMatchObject({ quotedUsd: 0.005, limitUsd: 0.004 });
+      expect(retryDisposition(err)).toBe("unpaid");
+      expect(gatewayCalls).toHaveLength(1); // the unpaid challenge only
+      expect(rpcMethods).toEqual([]);       // no channel lookup, no deposit
+      expect(exact).not.toHaveBeenCalled();
+    });
+
+    it("control: a ceiling within the limit pays with batch as usual", async () => {
+      const c = capped(0.005);
+      stubExact(c);
+      let channelId = "";
+      gateway.push(
+        () => quote402([exactAccept(), batchAccept(operator.address)]),
+        async (_url, init) => {
+          const payment = decodePayment(init);
+          expect(payment.accepted.scheme).toBe("batch-settlement");
+          channelId = channelIdOf(payment);
+          return servedWithVoucher(operator, channelId, 1200n, 1200n);
+        }
+      );
+      await expect(c.chat("openai/gpt-4o-mini", "gm")).resolves.toBe("gm");
+    });
   });
 });
 

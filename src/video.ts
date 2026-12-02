@@ -72,13 +72,32 @@ const MAX_TIMEOUT_SECONDS = 600;
 // Max mid-poll re-signs after a 402 (signature expiry). A fresh signature
 // that 402s again means a genuine payment problem, not expiry.
 const MAX_POLL_RESIGNS = 2;
-// A mid-poll 402 is read as expiry only once the authorization is within this
-// many seconds of its validBefore: the x402 facilitator already treats one
-// with under ~6s left as expired, and the gateway's clock may run ahead of
-// ours. Inside that window the client still waits for validBefore to pass
-// before it signs again, so two authorizations are never live at once. A 402
-// earlier than that is a refusal, not an expiry, and is raised.
-const RESIGN_EXPIRY_WINDOW_SECONDS = 60;
+// A mid-poll 402 is read as expiry once the authorization is within this many
+// seconds of its validBefore. The Base gateway stops verifying an authorization
+// with less than 120s left (`PAYMENT_WINDOW_TOO_SHORT`, blockrun's
+// DEFAULT_MIN_AUTH_WINDOW_SECONDS; specs/media.md IMAGE-029: "stops verifying
+// about 480s after signing" a 600s one), so a 402 arrives with ~115-120s left;
+// 180s is that floor plus room for a gateway clock running ahead of ours.
+// Inside the window the client still waits for validBefore to pass before it
+// signs again (at most ~180s of a 900s budget), so two authorizations are never
+// live at once. A 402 earlier than that, without the gateway's own
+// window-too-short code, is a refusal, not an expiry, and is raised.
+const RESIGN_EXPIRY_WINDOW_SECONDS = 180;
+/** The gateway's code for "this authorization has too little time left to verify". */
+const PAYMENT_WINDOW_TOO_SHORT = "PAYMENT_WINDOW_TOO_SHORT";
+
+/**
+ * Whether a 402 body is the gateway's minimum-remaining-window refusal: an
+ * expiry signal, not a payment problem. The code arrives as `code`, or as the
+ * prefix of `error` / `details` / `message` (blockrun's explainVerifyFailure
+ * keeps it verbatim).
+ */
+function isWindowTooShort(body: Record<string, unknown>): boolean {
+  if (body.code === PAYMENT_WINDOW_TOO_SHORT) return true;
+  return ["error", "details", "message"].some(
+    (key) => typeof body[key] === "string" && (body[key] as string).includes(PAYMENT_WINDOW_TOO_SHORT)
+  );
+}
 
 /** The `validBefore` (unix seconds) of a signed EVM payment payload, or undefined. */
 function signedValidBefore(paymentPayload: string): number | undefined {
@@ -473,15 +492,18 @@ export class VideoClient {
         // budget longer than that. Re-challenge + re-sign and keep going. A
         // fresh signature that 402s again is a genuine payment problem.
         //
-        // Only an authorization that has actually reached its validBefore is
-        // replaced, and its successor is signed only once it has passed: a
-        // 402 while it is still live is a refusal, and signing again then
-        // would leave two spendable authorizations for one job.
+        // A 402 is read as expiry when the gateway says so
+        // (PAYMENT_WINDOW_TOO_SHORT: under its 120s verify floor) or when the
+        // authorization is within RESIGN_EXPIRY_WINDOW_SECONDS of validBefore.
+        // Either way its successor is signed only once validBefore has passed:
+        // signing while it is still live would leave two spendable
+        // authorizations for one job. Any other 402 is a refusal.
         const validBefore = signedValidBefore(paymentPayload);
         if (
           resignsLeft > 0 &&
           validBefore !== undefined &&
-          Date.now() / 1000 >= validBefore - RESIGN_EXPIRY_WINDOW_SECONDS
+          (isWindowTooShort(pollData) ||
+            Date.now() / 1000 >= validBefore - RESIGN_EXPIRY_WINDOW_SECONDS)
         ) {
           resignsLeft--;
           const untilExpiredMs = (validBefore + 1) * 1000 - Date.now();

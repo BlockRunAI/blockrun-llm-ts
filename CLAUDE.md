@@ -98,17 +98,24 @@ src/
   Video is verified at POST; the proof poll of a finished unpaid job answers 402 `{status:"completed"}`
   + challenge → sign ONE payment, re-send the same GET with it; cost booked on delivery. A paid-poll 402
   other than a non-stale verification failure is re-polled after Retry-After (bounded).
-- Poll-payment bounds (do not loosen): Retry-After never waits less than the poll interval
-  (`nextPollWaitMs`); every poll payment must match the submit's amount + payTo; a job signs at most
-  `MAX_SIGNED_POLLS_PER_JOB` (8) poll payments; a paid 503/504 spends a `MAX_PAID_POLL_REFUSALS` slot.
+- Poll-payment bounds (do not loosen; Go SDK has the same): Retry-After never waits less than the
+  poll interval (`nextPollWaitMs`); every poll payment must match the submit's amount + payTo; a job
+  signs at most `MAX_SIGNED_POLLS_PER_JOB` (8) poll payments, at least `budgetMs / 8` apart; a paid
+  503/504 or lost answer spends a `MAX_PAID_POLL_REFUSALS` slot only for a finished video's payment
+  reached through the proof (it may have settled), never for a fallback poll (the cap bounds those).
+- Proofs are dated by `PollClock` (offset from the gateway's `Date` header, the submit's included;
+  under 60s is ignored). A refusal whose `Date` moves the clock re-sends the proof first.
 - Signer-wide (`src/x402.ts`): both exact signers refuse a lifetime outside (0, 3600]s
   (`MAX_AUTHORIZATION_SECONDS`) and an amount over the client's `maxCostPerCall` (`SpendLimitError`),
-  before signing. Base `VideoClient` / `BlockrunClient` follow a `poll_url` only on the API origin
-  (`resolvePollUrlOnOrigin`), and `VideoClient` re-signs only after the old authorization's
-  validBefore has passed, for the submit's own terms.
-- Proof refused (video 400 / image+music 404) or answered with a plain challenge → that job falls back
-  ONCE to payment-per-poll, logged. Base clients (`VideoClient` / `MusicClient` / `ImageClient`) never
-  send `x-poll-*`.
+  before signing; batch checks its quoted ceiling against `maxCostPerCall` before `batchPayer.pay`
+  (`assertBatchCeilingWithinLimit`). Base `VideoClient` / `BlockrunClient` follow a `poll_url` only on
+  the API origin (`resolvePollUrlOnOrigin`). `VideoClient` re-signs for the submit's own terms, on
+  `PAYMENT_WINDOW_TOO_SHORT` (the Base gateway's 120s verify floor) or within 180s of validBefore, and
+  only after validBefore has passed: never two live authorizations.
+- Proof refused (video 400 / image+music 404) or answered with a plain challenge → paid polls run
+  while it stays refused (spaced, capped), the proof is retried between them, logged once. Errors
+  carry `pollProofResumeSteps` (no public resume call). Base clients (`VideoClient` / `MusicClient` /
+  `ImageClient`) never send `x-poll-*`.
 - **Transient retries are GET/HEAD-only.** 502/503/504/522/524 retry twice on idempotent
   requests; a POST is never replayed, because in account mode the first POST is the billed
   one (the wallet path can retry because its first POST is the unpaid 402 challenge).

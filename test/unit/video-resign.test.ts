@@ -132,6 +132,46 @@ describe("VideoClient re-signs only an expired authorization", () => {
     expect(Number(b.validBefore) - 600).toBeGreaterThan(Number(a.validBefore));
   });
 
+  // The Base gateway verifies on every poll of an unpaid job and refuses an
+  // authorization with under 120s left (PAYMENT_WINDOW_TOO_SHORT), so on a
+  // ~10 minute render the 402 arrives ~480s after signing, with ~115s left.
+  const windowFloor = (floorS: number, completesAfterMs: number) => {
+    const started = Date.now();
+    return (_s: number, signature: string) => {
+      const left = Number(authorization(signature).validBefore) - Math.floor(Date.now() / 1000);
+      if (left < floorS) {
+        return json(402, {
+          error: "Payment verification failed",
+          code: "PAYMENT_WINDOW_TOO_SHORT",
+          details: `PAYMENT_WINDOW_TOO_SHORT: expires in ${left}s`,
+        });
+      }
+      return Date.now() - started > completesAfterMs ? done() : pending();
+    };
+  };
+
+  it("a ~10 minute render survives the gateway's 120s verify floor (PAYMENT_WINDOW_TOO_SHORT)", async () => {
+    const gw = gateway(windowFloor(120, 600_000));
+    const { error, value } = await generate();
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({ status: "completed" });
+    expect(gw.challenges).toBe(2);
+    const [a, b] = [...new Set(gw.signatures)].map(authorization);
+    expect(b).toBeDefined();
+    // The successor was signed after its predecessor expired: never two live at once.
+    expect(Number(b.validBefore) - 600).toBeGreaterThan(Number(a.validBefore));
+  });
+
+  it("PAYMENT_WINDOW_TOO_SHORT is an expiry signal even outside the 180s window", async () => {
+    // A gateway whose floor is 300s: its 402 arrives with ~295s left.
+    const gw = gateway(windowFloor(300, 400_000));
+    const { error } = await generate();
+    expect(error).toBeUndefined();
+    const [a, b] = [...new Set(gw.signatures)].map(authorization);
+    expect(b).toBeDefined();
+    expect(Number(b.validBefore) - 600).toBeGreaterThan(Number(a.validBefore));
+  });
+
   it.each([
     ["a different payee", quote("500000", OTHER_PAYEE)],
     ["a different amount", quote("900000")],

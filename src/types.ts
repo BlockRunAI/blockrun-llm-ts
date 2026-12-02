@@ -399,8 +399,13 @@ export interface SpendLimitOptions {
    *
    * Checked against the amount actually signed, on every exact payment this
    * client signs: the first payment of a call and any re-sign it makes. Must be
-   * a positive, finite number. Solana batch-settlement is bounded by its own
-   * `batch.maxDeposit` instead.
+   * a positive, finite number.
+   *
+   * Solana batch settlement (`SolanaLLMClient`'s `batch` option): a call is
+   * charged what it cost, at most the ceiling its 402 quotes, and that ceiling
+   * is checked against this limit before the payer signs or opens anything.
+   * The channel deposit is a different thing: refundable escrow that can be
+   * several calls' worth, bounded by `batch.maxDeposit`, not by this limit.
    */
   maxCostPerCall?: number;
 }

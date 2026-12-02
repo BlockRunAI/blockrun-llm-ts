@@ -606,7 +606,10 @@ A 402 that asks for more is refused with `SpendLimitError` (a `PaymentError`)
 before anything is signed or sent, so nothing settles. It applies to every
 exact payment the client signs, Base, Arc and Solana, including a re-sign
 during a call. Smart routing does not fall back to another model on it.
-Solana batch settlement is bounded by `batch.maxDeposit` instead.
+Under Solana batch settlement it is checked against the call's quoted
+ceiling, which bounds what the call can be charged, before the payer signs or
+opens anything. The channel deposit is refundable escrow, possibly several
+calls' worth, and is bounded by `batch.maxDeposit`, not by `maxCostPerCall`.
 
 ```typescript
 import { LLMClient, SpendLimitError } from '@blockrun/llm';
