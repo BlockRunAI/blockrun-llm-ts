@@ -332,10 +332,20 @@ function authorizationSeconds(requested: number | string | undefined): number {
  * `true` as numbers, so a 402 whose amount a caller's own price check could not
  * parse (and therefore skipped) still got signed for whatever it asked.
  */
+/** Quote an arbitrary value for a refusal message without throwing (a bigint breaks JSON.stringify). */
+function describeAmount(amount: unknown): string {
+  try {
+    if (typeof amount === "bigint") return `${amount}n`;
+    return JSON.stringify(amount) ?? String(amount);
+  } catch {
+    return Object.prototype.toString.call(amount);
+  }
+}
+
 export function paymentAmountUnits(amount: unknown): bigint {
   if (typeof amount === "string" && /^[0-9]+$/.test(amount)) return BigInt(amount);
   throw new PaymentError(
-    `Refusing to sign: the payment amount ${JSON.stringify(amount)} is not a whole number of USDC micro-units. ` +
+    `Refusing to sign: the payment amount ${describeAmount(amount)} is not a whole number of USDC micro-units. ` +
       `Nothing was signed or sent.`
   );
 }

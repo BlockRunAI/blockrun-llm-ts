@@ -24,6 +24,10 @@ const UNREADABLE: unknown[] = [
 ];
 
 describe("payment amount must be a plain decimal string", () => {
+  it("refuses a bigint with a PaymentError, not a TypeError from its own message", () => {
+    expect(() => paymentAmountUnits(5000000n)).toThrow(/payment amount 5000000n is not a whole number/);
+  });
+
   it("reads digit strings", () => {
     expect(paymentAmountUnits("5000000")).toBe(5000000n);
     expect(paymentAmountUnits("0")).toBe(0n);

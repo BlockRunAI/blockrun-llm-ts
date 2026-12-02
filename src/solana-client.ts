@@ -453,7 +453,10 @@ export class SolanaLLMClient {
    * deposit is refundable escrow, bounded by `batch.maxDeposit`, not by this.
    */
   private assertBatchCeilingWithinLimit(paymentRequired: PaymentRequired): void {
-    if (this.maxAmount === undefined || !this.batchOperators) return;
+    // The amount's FORMAT is checked whether or not a limit is set (only the
+    // comparison is conditional): a ceiling of ["5000000"] or "0x4c4b40" is
+    // refused unsigned rather than handed to the batch scheme to convert.
+    if (!this.batchOperators) return;
     for (const accept of trustedBatchAccepts(paymentRequired, this.batchOperators)) {
       const ceiling = accept.amount || accept.maxAmountRequired;
       if (!ceiling) continue; // the payer refuses an accept with no amount on its own

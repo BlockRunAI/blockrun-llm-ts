@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [4.6.3] - 2026-12-02
+
+### Fixed — batch-settlement ceilings get the same strict amount check
+
+- 4.6.2 made the exact signers refuse a 402 amount that is not a plain
+  decimal string, but the Solana batch-settlement path only looked at the
+  accept's ceiling when `maxCostPerCall` was set. With no limit (the default),
+  a trusted batch accept whose `amount` was `["5000000"]` or `"0x4c4b40"` went
+  to the batch scheme, which converts it itself with core's spend controls
+  off. `SolanaBatchPayer` now refuses such a ceiling before anything is built,
+  read or signed, for `SolanaLLMClient` and direct payer users alike; the
+  client checks the format whether or not a limit is set.
+- The refusal message no longer throws a `TypeError` for a bigint amount
+  (`JSON.stringify` cannot serialise one), so callers get the `PaymentError`.
+
 ## [4.6.2] - 2026-12-02
 
 ### Fixed — the signers refuse an amount that is not a plain decimal string
