@@ -68,6 +68,8 @@ import {
   paymentFactsNote,
   sanitizeErrorResponse,
   buildPaymentRejectedError,
+  resolveMaxCostPerCall,
+  resolvePollUrlOnOrigin,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -97,8 +99,11 @@ export class BlockrunClient {
   private timeout: number;
   private sessionTotalUsd: number = 0;
   private sessionCalls: number = 0;
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
 
   constructor(options: BlockrunClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       const envKey =
@@ -384,12 +389,12 @@ export class BlockrunClient {
     return query ? `${base}?${query}` : base;
   }
 
+  /**
+   * The job's poll URL, on the API origin or refused before any request: every
+   * poll replays the submit's PAYMENT-SIGNATURE.
+   */
   private absolute(url: string): string {
-    if (url.startsWith("http://") || url.startsWith("https://")) return url;
-    const base = this.apiUrl.endsWith("/api")
-      ? this.apiUrl.slice(0, -"/api".length)
-      : this.apiUrl;
-    return `${base}${url}`;
+    return resolvePollUrlOnOrigin(url, this.apiUrl);
   }
 
   private async requestWithPayment<T>(
@@ -495,12 +500,14 @@ export class BlockrunClient {
       {
         resourceUrl: details.resource?.url || url,
         resourceDescription: details.resource?.description || opts.description,
+        // Capped at MAX_AUTHORIZATION_SECONDS by the signer.
         maxTimeoutSeconds: Math.max(
           details.maxTimeoutSeconds || 0,
           opts.maxTimeoutSeconds || 300
         ),
         extra: details.extra,
         asset: details.asset,
+        maxAmount: this.maxAmount,
       }
     );
     return { paymentPayload, costUsd };

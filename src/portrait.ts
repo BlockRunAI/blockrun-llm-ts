@@ -47,6 +47,7 @@ import {
   validateApiUrl,
   sanitizeErrorResponse,
   buildPaymentRejectedError,
+  resolveMaxCostPerCall,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -79,7 +80,11 @@ export class PortraitClient {
   private sessionTotalUsd = 0;
   private sessionCalls = 0;
 
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
+
   constructor(options: PortraitClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       const envKey =
@@ -192,6 +197,7 @@ export class PortraitClient {
         resourceDescription:
           details.resource?.description || "BlockRun Virtual Portrait",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
       }
     );

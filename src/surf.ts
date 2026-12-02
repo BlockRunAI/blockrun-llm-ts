@@ -64,6 +64,7 @@ import {
   validateApiUrl,
   sanitizeErrorResponse,
   buildPaymentRejectedError,
+  resolveMaxCostPerCall,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -87,7 +88,11 @@ export class SurfClient {
   private apiUrl: string;
   private timeout: number;
 
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
+
   constructor(options: SurfClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     if (!warnedRetired) {
       warnedRetired = true;
       console.warn(
@@ -226,6 +231,7 @@ export class SurfClient {
         resourceUrl: details.resource?.url || url,
         resourceDescription: details.resource?.description || "BlockRun Surf",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
       }
     );

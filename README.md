@@ -599,6 +599,30 @@ is never paid again automatically; under Solana batch settlement it raises
 `BatchPaymentUnresolvedError` (see
 [Batch settlement](#batch-settlement-optional-metered-billing)).
 
+#### Per-call spend limit
+
+Every client that signs payments takes an opt-in `maxCostPerCall`, in USD.
+A 402 that asks for more is refused with `SpendLimitError` (a `PaymentError`)
+before anything is signed or sent, so nothing settles. It applies to every
+exact payment the client signs, Base, Arc and Solana, including a re-sign
+during a call. Smart routing does not fall back to another model on it.
+Solana batch settlement is bounded by `batch.maxDeposit` instead.
+
+```typescript
+import { LLMClient, SpendLimitError } from '@blockrun/llm';
+
+const client = new LLMClient({ maxCostPerCall: 0.05 });
+try {
+  await client.chat('openai/gpt-6.2-sol', 'Summarize this');
+} catch (err) {
+  if (err instanceof SpendLimitError) console.log(`Quote $${err.quotedUsd} > $${err.limitUsd}`);
+}
+```
+
+Independently of that option, the signers refuse an authorization that would
+stay valid for more than an hour (`MAX_AUTHORIZATION_SECONDS`), and async jobs
+only follow a `poll_url` on the API's own origin.
+
 #### Cost log and on-chain records
 
 Only `LLMClient` wallet settlements (Base / Arc) are appended to
@@ -1794,6 +1818,7 @@ const configured = new LLMClient({
   // apiKey: 'brk_live_...',          // or account billing (not both)
   apiUrl: 'https://blockrun.ai/api',  // optional; https://arc.blockrun.ai/api for Arc
   timeout: 600_000,                   // optional, ms (default 600000)
+  // maxCostPerCall: 0.25,            // optional, USD: refuse any single payment above it
 });
 ```
 

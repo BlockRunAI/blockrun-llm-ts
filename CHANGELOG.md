@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+### Added
+
+- `maxCostPerCall` (USD) on every client that signs payments (`LLMClient`,
+  `SolanaLLMClient`, `OpenAI`, `AnthropicClient`, `BlockrunClient` and the
+  media and service clients). A 402 that asks for more throws the new
+  `SpendLimitError` (a `PaymentError`, with `quotedUsd`, `limitUsd`, `scope`)
+  before anything is signed or sent. It is checked on the signed amount in both
+  exact signers, so it covers every payment and re-sign a call makes. Opt-in;
+  unset keeps today's behavior. Solana batch settlement stays bounded by
+  `batch.maxDeposit`. `createPaymentPayload` / `createSolanaPaymentPayload`
+  take the same limit as `maxAmount` (USDC micro-units).
+
+### Fixed — payment terms and poll bounds (reported in an outside threat model)
+
+- Both exact signers refuse an authorization lifetime outside (0, 3600]
+  seconds (`MAX_AUTHORIZATION_SECONDS`) instead of signing whatever
+  `maxTimeoutSeconds` the 402 (plus a client's 600s floor) asked for. A
+  numeric-string value is read as its number: it used to concatenate onto the
+  timestamp. BlockRun's gateways ask for 300s, 600s on media.
+- `VideoClient` and `BlockrunClient` follow a 202's `poll_url` only on the API
+  origin. An off-origin URL used to receive the call's PAYMENT-SIGNATURE (and,
+  on video, could ask for re-signs).
+- `VideoClient` re-signs mid-poll only once the previous authorization's
+  `validBefore` has passed, and only for the submit's amount, payee and
+  network. A 402 while it is still live is raised as the refusal it is.
+- Solana media polls (`followSolanaJob`): `Retry-After` never waits less than
+  the poll interval (`Retry-After: 0` spun the loop, signing every turn in
+  the x-payment fallback); each poll payment must match the submit's amount and
+  payee; one job signs at most 8 poll payments, then stops as a paid job with
+  resume instructions; a paid poll answered 503/504 counts against the job's
+  refusal budget, as in the Go SDK.
+
 ### Docs
 
 - BlockRun's testnet (`testnet.blockrun.ai`, Base Sepolia) was retired on

@@ -66,6 +66,7 @@ import {
   validateApiUrl,
   sanitizeErrorResponse,
   buildPaymentRejectedError,
+  resolveMaxCostPerCall,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -182,7 +183,11 @@ export class RpcClient {
   private sessionTotalUsd: number = 0;
   private sessionCalls: number = 0;
 
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
+
   constructor(options: RpcClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       const envKey =
@@ -343,6 +348,7 @@ export class RpcClient {
         resourceUrl: details.resource?.url || `${this.apiUrl}${endpoint}`,
         resourceDescription: details.resource?.description || "BlockRun Multi-chain RPC",
         maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+        maxAmount: this.maxAmount,
         extra: details.extra,
       }
     );

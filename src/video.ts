@@ -50,6 +50,8 @@ import {
   buildPaymentRejectedError,
   isPaymentReplay,
   paymentRejectedErrorFromBody,
+  resolveMaxCostPerCall,
+  resolvePollUrlOnOrigin,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -70,6 +72,26 @@ const MAX_TIMEOUT_SECONDS = 600;
 // Max mid-poll re-signs after a 402 (signature expiry). A fresh signature
 // that 402s again means a genuine payment problem, not expiry.
 const MAX_POLL_RESIGNS = 2;
+// A mid-poll 402 is read as expiry only once the authorization is within this
+// many seconds of its validBefore: the x402 facilitator already treats one
+// with under ~6s left as expired, and the gateway's clock may run ahead of
+// ours. Inside that window the client still waits for validBefore to pass
+// before it signs again, so two authorizations are never live at once. A 402
+// earlier than that is a refusal, not an expiry, and is raised.
+const RESIGN_EXPIRY_WINDOW_SECONDS = 60;
+
+/** The `validBefore` (unix seconds) of a signed EVM payment payload, or undefined. */
+function signedValidBefore(paymentPayload: string): number | undefined {
+  try {
+    const decoded = JSON.parse(atob(paymentPayload)) as {
+      payload?: { authorization?: { validBefore?: string } };
+    };
+    const value = Number(decoded.payload?.authorization?.validBefore);
+    return Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * BlockRun Video Generation Client.
@@ -89,8 +111,11 @@ export class VideoClient {
   private timeout: number;
   private sessionTotalUsd: number = 0;
   private sessionCalls: number = 0;
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
 
   constructor(options: VideoClientOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       const envKey =
@@ -343,6 +368,8 @@ export class VideoClient {
       resp402,
       submitUrl
     );
+    // The terms the job was submitted (and will settle) on; every re-sign must match them.
+    const submitTerms = details;
 
     // Step 2: submit with payment -> 202 { id, poll_url }
     const submitResp = await this.fetchWithTimeout(submitUrl, {
@@ -445,13 +472,32 @@ export class VideoClient {
         // Mid-poll 402 = the signed authorization expired (600s window) on a
         // budget longer than that. Re-challenge + re-sign and keep going. A
         // fresh signature that 402s again is a genuine payment problem.
-        if (resignsLeft > 0) {
+        //
+        // Only an authorization that has actually reached its validBefore is
+        // replaced, and its successor is signed only once it has passed: a
+        // 402 while it is still live is a refusal, and signing again then
+        // would leave two spendable authorizations for one job.
+        const validBefore = signedValidBefore(paymentPayload);
+        if (
+          resignsLeft > 0 &&
+          validBefore !== undefined &&
+          Date.now() / 1000 >= validBefore - RESIGN_EXPIRY_WINDOW_SECONDS
+        ) {
           resignsLeft--;
+          const untilExpiredMs = (validBefore + 1) * 1000 - Date.now();
+          if (untilExpiredMs > 0) {
+            if (Date.now() + untilExpiredMs >= deadline) break;
+            await new Promise((r) => setTimeout(r, untilExpiredMs));
+          }
           const challenge = await this.fetchWithTimeout(pollUrl, { method: "GET" });
           if (challenge.status === 402) {
+            // The successor must pay the same amount to the same payee on the
+            // same network as the submit: a re-sign renews the job's payment,
+            // it never takes new terms.
             ({ payload: paymentPayload, details } = await this.signFromChallenge(
               challenge,
-              pollUrl
+              pollUrl,
+              submitTerms
             ));
             continue;
           }
@@ -483,10 +529,24 @@ export class VideoClient {
    */
   private async signFromChallenge(
     resp402: Response,
-    fallbackUrl: string
+    fallbackUrl: string,
+    mustMatch?: ReturnType<typeof extractPaymentDetails>
   ): Promise<{ payload: string; details: ReturnType<typeof extractPaymentDetails> }> {
     const paymentRequired = await this.extractPaymentRequired(resp402);
     const details = extractPaymentDetails(paymentRequired);
+    if (
+      mustMatch &&
+      (details.amount !== mustMatch.amount ||
+        (details.network || "eip155:8453") !== (mustMatch.network || "eip155:8453") ||
+        String(details.recipient).toLowerCase() !== String(mustMatch.recipient).toLowerCase())
+    ) {
+      throw new PaymentError(
+        `Refusing to re-sign: the poll's payment challenge asks for ${details.amount} to ${details.recipient} ` +
+          `on ${details.network}, but the job was submitted for ${mustMatch.amount} to ${mustMatch.recipient} ` +
+          `on ${mustMatch.network}. Nothing new was signed. Resume the job by polling its poll_url ` +
+          `with the same wallet before submitting again.`
+      );
+    }
     const payload = await createPaymentPayload(
       this.privateKey,
       this.account.address,
@@ -497,19 +557,18 @@ export class VideoClient {
         resourceUrl: details.resource?.url || fallbackUrl,
         resourceDescription: details.resource?.description || "BlockRun Video Generation",
         // Ensure signed auth covers as much of the polling window as allowed.
+        // Capped at MAX_AUTHORIZATION_SECONDS by the signer.
         maxTimeoutSeconds: Math.max(details.maxTimeoutSeconds || 0, MAX_TIMEOUT_SECONDS),
         extra: details.extra,
+        maxAmount: this.maxAmount,
       }
     );
     return { payload, details };
   }
 
+  /** The job's poll URL, on the API origin or refused before any request. */
   private absolute(url: string): string {
-    if (url.startsWith("http://") || url.startsWith("https://")) return url;
-    const base = this.apiUrl.endsWith("/api")
-      ? this.apiUrl.slice(0, -"/api".length)
-      : this.apiUrl;
-    return `${base}${url}`;
+    return resolvePollUrlOnOrigin(url, this.apiUrl);
   }
 
   private async extractPaymentRequired(resp: Response): Promise<PaymentRequired> {

@@ -9,7 +9,48 @@
  */
 
 import type { Account } from "viem/accounts";
-import { PAYMENT_REPLAY, PaymentError, PaymentReplayError } from "./types";
+import { APIError, PAYMENT_REPLAY, PaymentError, PaymentReplayError } from "./types";
+
+/**
+ * A client's `maxCostPerCall` (USD) as the USDC micro-unit ceiling the
+ * signers compare against, or undefined when unset (no limit).
+ *
+ * Rounded to the nearest micro-unit so a float like 0.07 (70000.00000000001
+ * micro-units) means exactly $0.07. A limit that is not a positive, finite
+ * number throws at construction rather than silently disabling the check.
+ */
+export function resolveMaxCostPerCall(maxCostPerCall: number | undefined): bigint | undefined {
+  if (maxCostPerCall === undefined) return undefined;
+  if (typeof maxCostPerCall !== "number" || !Number.isFinite(maxCostPerCall) || maxCostPerCall <= 0) {
+    throw new Error(`maxCostPerCall must be a positive number of USD; got ${String(maxCostPerCall)}`);
+  }
+  return BigInt(Math.round(maxCostPerCall * 1e6));
+}
+
+/**
+ * Resolve an async job's `poll_url` against the API and refuse one that is not
+ * on the API's origin.
+ *
+ * Every poll carries the call's PAYMENT-SIGNATURE (and a client may re-sign on
+ * a poll's 402), so a 202 that names another host would hand that host a
+ * spendable authorization. A relative URL is resolved against the API origin
+ * (`/api/...` does not double the `/api` that `apiUrl` ends with); any URL whose
+ * origin differs from `apiUrl`'s is refused before a request is made.
+ */
+export function resolvePollUrlOnOrigin(pollUrl: string, apiUrl: string): string {
+  const base = apiUrl.endsWith("/api") ? apiUrl.slice(0, -"/api".length) : apiUrl;
+  const resolved = /^https?:\/\//i.test(pollUrl) ? pollUrl : `${base}${pollUrl}`;
+  let origin: string | undefined;
+  try {
+    origin = new URL(resolved).origin;
+  } catch {
+    origin = undefined;
+  }
+  if (origin === undefined || origin !== new URL(apiUrl).origin) {
+    throw new APIError(`poll_url is not on the gateway origin: ${pollUrl}`, 502, { poll_url: pollUrl });
+  }
+  return resolved;
+}
 
 /**
  * Allowed domains for localhost development.

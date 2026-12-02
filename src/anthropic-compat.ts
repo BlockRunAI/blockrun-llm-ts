@@ -7,14 +7,15 @@ import {
   extractPaymentDetails,
 } from './x402.js';
 import { getOrCreateWallet } from './wallet.js';
-import { validatePrivateKey, validateApiUrl, validateResourceUrl, buildPaymentRejectedError } from './validation.js';
+import { validatePrivateKey, validateApiUrl, validateResourceUrl, buildPaymentRejectedError, resolveMaxCostPerCall } from './validation.js';
 import { DEFAULT_TIMEOUT } from './client.js';
+import type { SpendLimitOptions } from './types.js';
 
 // ======================================================================
 // Types
 // ======================================================================
 
-export interface BlockRunAnthropicOptions extends ApiKeyOptions {
+export interface BlockRunAnthropicOptions extends ApiKeyOptions, SpendLimitOptions {
   privateKey?: `0x${string}` | string;
   apiUrl?: string;
   timeout?: number;
@@ -36,8 +37,11 @@ export class AnthropicClient {
   private get _account(): Account { return requireWallet(this.walletAccount); }
   private _apiUrl: string;
   private _timeout: number;
+  /** `maxCostPerCall` in USDC micro-units; undefined = no limit. */
+  private maxAmount?: bigint;
 
   constructor(options: BlockRunAnthropicOptions = {}) {
+    this.maxAmount = resolveMaxCostPerCall(options.maxCostPerCall);
     this.apiAuth = resolveApiKeyAuth(options);
     if (!this.apiAuth) {
       const key = options.privateKey ?? getOrCreateWallet().privateKey;
@@ -133,6 +137,7 @@ export class AnthropicClient {
             resourceDescription:
               details.resource?.description || 'BlockRun AI API call',
             maxTimeoutSeconds: details.maxTimeoutSeconds || 300,
+            maxAmount: this.maxAmount,
             extra: details.extra,
             asset: details.asset,
             extensions,

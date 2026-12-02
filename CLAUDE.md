@@ -98,6 +98,14 @@ src/
   Video is verified at POST; the proof poll of a finished unpaid job answers 402 `{status:"completed"}`
   + challenge → sign ONE payment, re-send the same GET with it; cost booked on delivery. A paid-poll 402
   other than a non-stale verification failure is re-polled after Retry-After (bounded).
+- Poll-payment bounds (do not loosen): Retry-After never waits less than the poll interval
+  (`nextPollWaitMs`); every poll payment must match the submit's amount + payTo; a job signs at most
+  `MAX_SIGNED_POLLS_PER_JOB` (8) poll payments; a paid 503/504 spends a `MAX_PAID_POLL_REFUSALS` slot.
+- Signer-wide (`src/x402.ts`): both exact signers refuse a lifetime outside (0, 3600]s
+  (`MAX_AUTHORIZATION_SECONDS`) and an amount over the client's `maxCostPerCall` (`SpendLimitError`),
+  before signing. Base `VideoClient` / `BlockrunClient` follow a `poll_url` only on the API origin
+  (`resolvePollUrlOnOrigin`), and `VideoClient` re-signs only after the old authorization's
+  validBefore has passed, for the submit's own terms.
 - Proof refused (video 400 / image+music 404) or answered with a plain challenge → that job falls back
   ONCE to payment-per-poll, logged. Base clients (`VideoClient` / `MusicClient` / `ImageClient`) never
   send `x-poll-*`.

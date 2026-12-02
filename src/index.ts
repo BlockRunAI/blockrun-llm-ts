@@ -178,10 +178,13 @@ export {
   type SurfClientOptions,
   type BlockrunClientOptions,
   type PollOptions,
+  // Opt-in per-call spend ceiling shared by every paying client
+  type SpendLimitOptions,
   // Error classes
   BlockrunError,
   PaymentError,
   PaymentReplayError,
+  SpendLimitError,
   PAYMENT_REPLAY,
   type WalletAuthChallenge,
   RetiredEndpointError,
@@ -202,6 +205,7 @@ export {
   parsePaymentRequired,
   extractPaymentDetails,
   type CreatePaymentOptions,
+  MAX_AUTHORIZATION_SECONDS,
 } from "./x402";
 
 // Wallet management utilities

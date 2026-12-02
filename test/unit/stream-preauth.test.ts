@@ -6,7 +6,7 @@
 // Only `fetch` is faked; signing is the real EVM signer.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LLMClient } from "../../src/client";
-import { APIError, retryDisposition } from "../../src/types";
+import { APIError, PaymentError, SpendLimitError, retryDisposition } from "../../src/types";
 import { TEST_PRIVATE_KEY, buildPaymentRequiredResponse } from "../helpers/testHelpers";
 
 type Answer = () => Response | Promise<Response>;
@@ -97,6 +97,31 @@ describe("chatCompletionStream pre-auth never pays twice", () => {
     const err = await stream(client).catch(e => e);
     expect(retryDisposition(err)).toBe("paid-or-in-doubt");
     expect(signatures).toEqual([expect.any(String)]);
+  });
+
+  it("re-signs at most once: a 402 to the fallback payment too is raised, never a third authorization", async () => {
+    const client = await warmed();
+    answers.push(evm402, evm402, evm402);
+    const err = await stream(client).catch(e => e);
+    expect(err).toBeInstanceOf(PaymentError);
+    // pre-auth (refused) → unpaid probe → one fresh payment (refused): two authorizations, no third
+    expect(signatures).toEqual([expect.any(String), undefined, expect.any(String)]);
+    expect(answers).toHaveLength(0);
+  });
+
+  it("the fallback payment goes through maxCostPerCall like any other: a raised price is refused unsigned", async () => {
+    const client = new LLMClient({ privateKey: TEST_PRIVATE_KEY, maxCostPerCall: 1 });
+    answers.push(evm402, sse); // $1.00 quote: within the limit, cached for pre-auth
+    await stream(client);
+    signatures = [];
+    const raised: Answer = () =>
+      new Response("{}", { status: 402, headers: { "payment-required": buildPaymentRequiredResponse({ amount: "2000000" }) } });
+    answers.push(evm402, raised);
+    const err = await stream(client).catch(e => e);
+    expect(err).toBeInstanceOf(SpendLimitError);
+    expect(err).toMatchObject({ quotedUsd: 2, limitUsd: 1 });
+    // the refused pre-auth, the unpaid probe — and no second authorization
+    expect(signatures).toEqual([expect.any(String), undefined]);
   });
 
   it("the failed pre-auth evicts the cached terms: the next call starts with an unpaid probe", async () => {
