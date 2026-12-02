@@ -1,4 +1,5 @@
 import { resolveApiKeyAuth, requireWallet, type ApiKeyAuth, type ApiKeyOptions } from "./api-key.js";
+import { gatewayFetch } from "./gateway-fetch.js";
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Account } from 'viem/accounts';
 import {
@@ -92,7 +93,7 @@ export class AnthropicClient {
     try {
       const mergedInit = { ...init, signal: controller.signal };
       if (this.apiAuth) return await this.apiAuth.fetch(input, mergedInit, false);
-      let response = await globalThis.fetch(input, mergedInit);
+      let response = await gatewayFetch(input, mergedInit);
 
       if (response.status === 402) {
         let paymentHeader = response.headers.get('payment-required');
@@ -147,7 +148,7 @@ export class AnthropicClient {
         const newHeaders = new Headers(init?.headers);
         newHeaders.set('PAYMENT-SIGNATURE', paymentPayload);
 
-        response = await globalThis.fetch(input, {
+        response = await gatewayFetch(input, {
           ...init,
           headers: newHeaders,
           signal: controller.signal,

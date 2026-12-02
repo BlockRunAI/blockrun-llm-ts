@@ -71,6 +71,7 @@ import { bs58 } from "./bs58";
 import { paths as corePaths } from "@blockrun/core";
 import { APIError, BlockrunError, PaymentError, withDisposition, type PaymentRequired, type PaymentRequirement } from "./types";
 import { sanitizeErrorResponse } from "./validation";
+import { gatewayFetch } from "./gateway-fetch";
 import { parsePaymentRequired } from "./x402";
 import { receiptChargedUsd } from "./receipt";
 
@@ -2867,7 +2868,9 @@ export class SolanaBatchPayer {
       return {
         http,
         refund: (url: string, requirements: PaymentRequirement) =>
-          this.withRpcHeaders(() => scheme.refund(url, { requirements: requirements as never })),
+          // Upstream sends the refund voucher (a PAYMENT-SIGNATURE) with the
+          // global fetch, which follows redirects anywhere: hand it ours.
+          this.withRpcHeaders(() => scheme.refund(url, { requirements: requirements as never, fetch: gatewayFetch })),
         load: async (key: string) => {
           if (typeof loader === "function") await loader.call(scheme, key);
         },
@@ -4499,7 +4502,7 @@ export class SolanaBatchPayer {
    * a server-signed record is never refunded under a client-signed accept.
    */
   private async refundTarget(wallet: WalletBatch, url: string): Promise<{ accept: PaymentRequirement; key: string }> {
-    const probe = await fetch(url, { method: "GET" });
+    const probe = await gatewayFetch(url, { method: "GET" });
     const header = probe.status === 402 ? probe.headers.get("PAYMENT-REQUIRED") : null;
     if (!header) throw new Error(`refund probe expected a 402 with PAYMENT-REQUIRED from ${url}, got HTTP ${probe.status}`);
     const paymentRequired = parsePaymentRequired(header);

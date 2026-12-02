@@ -2,6 +2,7 @@ import { toWireSearchParameters, toWireTools } from "./search-wire";
 import { settlementSkipped, withCost } from "./receipt";
 import { buildDecisionsBody } from "./decisions";
 import { accountErrorDisposition, resolveApiKeyAuth, requireWallet, type ApiKeyAuth, type ApiKeyOptions } from "./api-key.js";
+import { gatewayFetch } from "./gateway-fetch.js";
 /**
  * BlockRun Solana LLM Client.
  *
@@ -2203,7 +2204,7 @@ export class SolanaLLMClient {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await (this.apiAuth ? this.apiAuth.fetch.bind(this.apiAuth) : fetch)(url, { ...options, signal: controller.signal });
+      return await (this.apiAuth ? this.apiAuth.fetch.bind(this.apiAuth) : gatewayFetch)(url, { ...options, signal: controller.signal });
     } finally {
       clearTimeout(timeoutId);
     }

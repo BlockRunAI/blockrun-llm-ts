@@ -28,6 +28,7 @@ src/
 ├── poll-ownership.ts    # Solana x-poll-* job-ownership proof (ed25519), signed instead of a payment per poll
 ├── router-adapter.ts    # Bundled Router Core V3 adapter (smartChat / blockrun/* aliases)
 ├── api-key.ts           # Account API-key auth: resolveApiKeyAuth / ApiKeyAuth transport + poll
+├── gateway-fetch.ts     # gatewayFetch: every wallet-rail request; same-origin redirects only (RedirectRefusedError)
 ├── blockrun.ts          # BlockrunClient — universal x402 primitive (get/post/poll/stream)
 ├── image.ts             # ImageClient — image generation + editing (multi-image fusion)
 ├── video.ts             # VideoClient — video generation (incl. realFaceAssetId)
@@ -112,6 +113,13 @@ src/
   the API origin (`resolvePollUrlOnOrigin`). `VideoClient` re-signs for the submit's own terms, on
   `PAYMENT_WINDOW_TOO_SHORT` (the Base gateway's 120s verify floor) or within 180s of validBefore, and
   only after validBefore has passed: never two live authorizations.
+- **Every wallet-rail request goes through `gatewayFetch` (`src/gateway-fetch.ts`)**, never a raw
+  `fetch`: each client's `fetchWithTimeout`, the Anthropic x402 fetch, the batch receipt lookup and
+  refund (handed to `@x402/svm` as its `fetch`). It follows redirects by hand, same origin only:
+  cross-origin → `RedirectRefusedError` before anything is sent there (fetch forwards
+  `PAYMENT-SIGNATURE` across origins); 307/308 keep method + body; 301/302/303 on a POST refused; 5 hops
+  max; the caller's signal rides every hop. `test/unit/paid-fetch-guard.test.ts` fails on any new
+  `fetch` in `src/` outside its payment-free allow list.
 - Proof refused (video 400 / image+music 404) or answered with a plain challenge → paid polls run
   while it stays refused (spaced, capped), the proof is retried between them, logged once. Errors
   carry `pollProofResumeSteps` (no public resume call). Base clients (`VideoClient` / `MusicClient` /
