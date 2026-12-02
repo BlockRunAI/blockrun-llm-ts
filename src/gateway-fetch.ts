@@ -46,9 +46,19 @@ function carriesPayment(headers: RequestInit["headers"]): boolean {
   return PAYMENT_HEADERS.some((name) => h.has(name));
 }
 
-/** A body `fetch` can send again: anything but a stream. */
+/**
+ * A body `fetch` can send again unchanged. An allow-list, not a deny-list: a
+ * stream or an async iterable is consumed by the first send and would be
+ * re-sent empty on a 307/308.
+ */
 function isReplayable(body: RequestInit["body"]): boolean {
-  return !(typeof ReadableStream !== "undefined" && body instanceof ReadableStream);
+  if (body === undefined || body === null) return true;
+  if (typeof body === "string") return true;
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return true;
+  if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) return true;
+  if (typeof FormData !== "undefined" && body instanceof FormData) return true;
+  if (typeof Blob !== "undefined" && body instanceof Blob) return true;
+  return false;
 }
 
 /**
@@ -104,7 +114,13 @@ export async function gatewayFetch(input: string | URL | Request, init: RequestI
       `Refused a ${response.status} redirect from ${current}: ${detail}. ${outcome}`,
       { reason, statusCode: response.status, from: current, location, paid }
     );
-    throw withDisposition(err, paid ? "paid-or-in-doubt" : "unpaid");
+    // Only a request that carried a payment gets a disposition. An unpaid
+    // request here can still belong to a call that already paid (a Solana proof
+    // poll after a settled submit, a Base re-sign challenge), so "unpaid" would
+    // tell a caller a retry is free when it may be a second charge. Untagged
+    // reads as paid-or-in-doubt; the SDK tags genuine first-leg probes itself.
+    if (paid) throw withDisposition(err, "paid-or-in-doubt");
+    throw err;
   };
 
   for (let hops = 0; ; hops++) {
@@ -138,7 +154,7 @@ export async function gatewayFetch(input: string | URL | Request, init: RequestI
       );
     }
     if (preservesMethod && !isReplayable(rest.body)) {
-      return refuse(response, "unreplayable_body", "the request body is a stream and cannot be re-sent", next.href);
+      return refuse(response, "unreplayable_body", "the request body is a stream or iterable and cannot be re-sent", next.href);
     }
     if (hops >= MAX_REDIRECT_HOPS) {
       return refuse(response, "too_many_redirects", `more than ${MAX_REDIRECT_HOPS} redirects`, next.href);

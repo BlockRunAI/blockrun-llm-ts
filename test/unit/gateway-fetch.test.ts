@@ -116,7 +116,8 @@ describe("gatewayFetch", () => {
 
     expect(other.hits).toHaveLength(0);
     expect(err.paid).toBe(false);
-    expect(retryDisposition(err)).toBe("unpaid");
+    // Untagged, not "unpaid": this request may follow a payment in the same call.
+    expect(retryDisposition(err)).toBeUndefined();
   });
 
   it("treats a scheme or port change on the same host as another origin", async () => {
@@ -240,6 +241,25 @@ describe("gatewayFetch", () => {
 
     const err = await refusal(
       gatewayFetch(`${gateway.url}/v1/x`, { method: "POST", headers: PAID, body, duplex: "half" } as RequestInit)
+    );
+
+    expect(err.reason).toBe("unreplayable_body");
+    expect(gateway.hits).toHaveLength(1);
+  });
+
+  it("refuses a 308 that would re-send an async-iterable body (it would go out empty)", async () => {
+    gateway.handler = (_hit, res) => redirect(res, 308, "/v1/y");
+    async function* chunks() {
+      yield new TextEncoder().encode("iterated");
+    }
+
+    const err = await refusal(
+      gatewayFetch(`${gateway.url}/v1/x`, {
+        method: "POST",
+        headers: PAID,
+        body: chunks() as unknown as BodyInit,
+        duplex: "half",
+      } as RequestInit)
     );
 
     expect(err.reason).toBe("unreplayable_body");
