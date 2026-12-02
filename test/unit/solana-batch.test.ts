@@ -33,7 +33,7 @@ import {
   SolanaBatchPayer,
   type SolanaBatchEvent,
 } from "../../src/solana-batch";
-import { APIError, SpendLimitError, retryDisposition } from "../../src/types";
+import { APIError, PaymentError, SpendLimitError, retryDisposition } from "../../src/types";
 import type { ModelPricing } from "../../src/router-adapter";
 
 /**
@@ -6090,6 +6090,34 @@ describe("SolanaLLMClient batch-settlement", () => {
     expect(() => new SolanaLLMClient({ privateKey: TEST_BS58_KEY, batch: { operators: [] } })).toThrow(
       "batch.operators"
     );
+  });
+
+  describe("a batch ceiling that is not a plain decimal string is refused, with or without maxCostPerCall", () => {
+    const uncapped = () =>
+      new SolanaLLMClient({
+        privateKey: TEST_BS58_KEY,
+        rpcUrl: RPC_URL,
+        batch: { operators: [operator.address], channelStore: path.join(tmp, "channels.json") },
+      });
+
+    it.each([
+      ["an array", ["5000"]],
+      ["hex", "0x1388"],
+      ["exponent", "5e3"],
+      ["padded", " 5000"],
+      ["a number", 5000],
+    ])("%s ceiling: refused before the payer signs or opens anything", async (_label, amount) => {
+      const c = uncapped();
+      const exact = stubExact(c);
+      gateway.push(() => quote402([exactAccept(), batchAccept(operator.address, amount as never)]));
+      const err = await c.chat("openai/gpt-4o-mini", "gm").catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(PaymentError);
+      expect(String((err as Error).message)).toMatch(/not a whole number of USDC micro-units/);
+      expect(retryDisposition(err)).toBe("unpaid");
+      expect(gatewayCalls).toHaveLength(1); // the unpaid challenge only
+      expect(rpcMethods).toEqual([]);       // no channel lookup, no deposit
+      expect(exact).not.toHaveBeenCalled();
+    });
   });
 
   describe("maxCostPerCall bounds the batch ceiling", () => {

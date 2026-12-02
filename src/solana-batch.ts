@@ -72,7 +72,7 @@ import { paths as corePaths } from "@blockrun/core";
 import { APIError, BlockrunError, PaymentError, withDisposition, type PaymentRequired, type PaymentRequirement } from "./types";
 import { sanitizeErrorResponse } from "./validation";
 import { gatewayFetch } from "./gateway-fetch";
-import { parsePaymentRequired } from "./x402";
+import { parsePaymentRequired, paymentAmountUnits } from "./x402";
 import { receiptChargedUsd } from "./receipt";
 
 export const BATCH_SCHEME = "batch-settlement";
@@ -4126,6 +4126,14 @@ export class SolanaBatchPayer {
     wallet: WalletBatch,
     paymentRequired: PaymentRequired,
   ): Promise<{ http: HttpPaymentClient; payload: PaymentPayloadLike }> {
+    // The batch scheme converts the accept's ceiling itself, and core's spend
+    // controls are off for it, so refuse a ceiling that is not a plain decimal
+    // string here, before anything is built or signed — for SolanaLLMClient
+    // with no maxCostPerCall and for direct SolanaBatchPayer users alike.
+    for (const accept of trustedBatchAccepts(paymentRequired, this.init.options.operators)) {
+      const ceiling = accept.amount ?? accept.maxAmountRequired;
+      if (ceiling !== undefined && ceiling !== "") paymentAmountUnits(ceiling);
+    }
     for (let pass = 0; ; pass += 1) {
       await this.resync(wallet);
       const http = (await this.build(wallet)).http;
