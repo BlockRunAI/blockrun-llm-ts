@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed — the signers refuse an amount that is not a plain decimal string
+
+- `createPaymentPayload` and `createSolanaPaymentPayload` converted the 402's
+  `amount` with `BigInt()`, which reads far more than the x402 wire format: an
+  array `["5000000"]`, `"0x4c4b40"`, `" 5000000 "` and `true` all became
+  numbers. A caller whose own price check could not read such an amount (and
+  so skipped it) still had it signed: @blockrun/mcp's speech tool signed $5.00
+  against a $0.0545 estimate and a $0.10 budget this way. Both signers now
+  accept only a string of digits and refuse anything else before anything is
+  loaded, built or signed, whether or not `maxAmount` is set. The parser is
+  exported as `paymentAmountUnits` for callers that check the amount first.
+
 ## [4.6.1] - 2026-12-02
 
 ### Fixed — paid requests follow redirects only on their own origin (reported in an outside threat model)
