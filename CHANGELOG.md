@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [4.6.4] - 2026-12-02
+
+### Fixed — OpenAI-compatible streams keep tool-call deltas
+
+`StreamingResponse` copied only `role` and `content` from each chunk's
+`delta`, so `chat.completions.create({ stream: true, tools })` dropped every
+`delta.tool_calls` fragment: a streaming agent never saw a tool call that the
+non-streaming path returned. Tool-call deltas now pass through unchanged
+(new exported type `OpenAIChatCompletionChunkToolCall`); text-only streams keep
+the same shape. Thanks to @Tyagiquamar (#135).
+
 ## [4.6.3] - 2026-12-02
 
 ### Fixed — batch-settlement ceilings get the same strict amount check
