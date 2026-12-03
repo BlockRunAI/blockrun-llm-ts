@@ -97,6 +97,14 @@ export interface OpenAIChatCompletionResponse {
 }
 
 // Streaming types
+/** Incremental tool call as emitted by OpenAI's streaming chat completions. */
+export interface OpenAIChatCompletionChunkToolCall {
+  index: number;
+  id?: string;
+  type?: "function";
+  function?: { name?: string; arguments?: string };
+}
+
 export interface OpenAIChatCompletionChunk {
   id: string;
   object: "chat.completion.chunk";
@@ -107,6 +115,7 @@ export interface OpenAIChatCompletionChunk {
     delta: {
       role?: "assistant";
       content?: string;
+      tool_calls?: OpenAIChatCompletionChunkToolCall[];
     };
     finish_reason: string | null;
   }>;
@@ -171,14 +180,21 @@ class StreamingResponse implements AsyncIterable<OpenAIChatCompletionChunk> {
       object: "chat.completion.chunk",
       created: (data.created as number) || Math.floor(Date.now() / 1000),
       model: (data.model as string) || this.model,
-      choices: choices.map((choice, index) => ({
-        index: (choice.index as number) ?? index,
-        delta: {
-          role: (choice.delta as Record<string, unknown>)?.role as "assistant" | undefined,
-          content: (choice.delta as Record<string, unknown>)?.content as string | undefined,
-        },
-        finish_reason: (choice.finish_reason as string) || null,
-      })),
+      choices: choices.map((choice, index) => {
+        const delta = (choice.delta as Record<string, unknown>) ?? {};
+        const toolCalls = Array.isArray(delta.tool_calls)
+          ? (delta.tool_calls as OpenAIChatCompletionChunkToolCall[])
+          : undefined;
+        return {
+          index: (choice.index as number) ?? index,
+          delta: {
+            role: delta.role as "assistant" | undefined,
+            content: delta.content as string | undefined,
+            ...(toolCalls ? { tool_calls: toolCalls } : {}),
+          },
+          finish_reason: (choice.finish_reason as string) || null,
+        };
+      }),
     };
   }
 }
