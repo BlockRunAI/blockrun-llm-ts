@@ -1043,9 +1043,11 @@ export class SolanaLLMClient {
    * polled with a wallet signature, never another payment.
    *
    * @param prompt - music style, mood, or description.
-   * @param options - `model` (default `minimax/music-2.5+`), `instrumental`
-   *   (default true), `lyrics` (requires `instrumental: false`), `budgetMs`
-   *   (total wait, default 5 min); other keys are sent verbatim.
+   * @param options - `model` (default `minimax/music-2.5+`; also
+   *   `google/lyria-3.5` and the 30-second `google/lyria-3-clip`),
+   *   `instrumental` (default true), `lyrics` (requires `instrumental: false`),
+   *   `budgetMs` (total wait, default 5 min); other keys are sent verbatim, so
+   *   pass the gateway's snake_case `duration_seconds` for Lyria 3.5's length.
    */
   async music(
     prompt: string,
