@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.8.0] - 2026-12-04
+
 ### Fixed — a stream that fails mid-answer throws `StreamError`
 
 After the 200 goes out, the gateway reports a failure as one last SSE frame
