@@ -153,6 +153,12 @@ describe("MusicClient: model choice", () => {
     });
   });
 
+  it("sends ElevenLabs Music v2.5 with its billed duration_seconds", async () => {
+    expect(await sentBody({ model: "elevenlabs/music-v2.5", durationSeconds: 60 })).toEqual({
+      model: "elevenlabs/music-v2.5", prompt: "indie pop", instrumental: true, duration_seconds: 60,
+    });
+  });
+
   it("sends no duration_seconds when none is given, and defaults to MiniMax", async () => {
     expect(await sentBody(undefined)).toEqual({ model: "minimax/music-2.5+", prompt: "indie pop", instrumental: true });
     expect(await sentBody({ model: "google/lyria-3-clip" })).toEqual({ model: "google/lyria-3-clip", prompt: "indie pop", instrumental: true });

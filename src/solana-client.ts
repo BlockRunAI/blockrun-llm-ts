@@ -1044,10 +1044,12 @@ export class SolanaLLMClient {
    *
    * @param prompt - music style, mood, or description.
    * @param options - `model` (default `minimax/music-2.5+`; also
-   *   `google/lyria-3.5` and the 30-second `google/lyria-3-clip`),
+   *   `google/lyria-3.5`, the 30-second `google/lyria-3-clip`, and
+   *   `elevenlabs/music-v2.5`, priced per second and without lyrics),
    *   `instrumental` (default true), `lyrics` (requires `instrumental: false`),
    *   `durationSeconds` (sent as `duration_seconds`, as on Base's
-   *   `MusicClient.generate`; only Lyria 3.5 follows it, approximately),
+   *   `MusicClient.generate`; ElevenLabs returns and bills exactly it, default
+   *   30; Lyria 3.5 follows it approximately),
    *   `budgetMs` (total wait, default 5 min); other keys are sent verbatim.
    */
   async music(
