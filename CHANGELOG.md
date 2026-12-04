@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.9.0] - 2026-12-04
+
 ### Added — ElevenLabs Music v2.5
 
 - `MusicModelId` (and so `MusicGenerateOptions.model`) accepts
