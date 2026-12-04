@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-03
+
 ### Added — Google Lyria music models
 
 - `MusicGenerateOptions.model` accepts `google/lyria-3.5` and
