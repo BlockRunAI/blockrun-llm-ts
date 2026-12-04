@@ -21,6 +21,7 @@ import { resolveApiKeyAuth, type ApiKeyOptions } from "./api-key.js";
  */
 
 import { LLMClient, DEFAULT_TIMEOUT } from "./client";
+import { streamFailure } from "./types";
 import type {
   ChatMessage,
   ChatResponse,
@@ -158,12 +159,20 @@ class StreamingResponse implements AsyncIterable<OpenAIChatCompletionChunk> {
           const data = trimmed.slice(6);
           if (data === "[DONE]") return;
 
+          let parsed: Record<string, unknown>;
           try {
-            const parsed = JSON.parse(data);
-            yield this.transformChunk(parsed);
+            parsed = JSON.parse(data);
           } catch {
-            // Skip malformed JSON
+            continue; // Skip malformed JSON
           }
+          // A non-object frame (`null`, a number) was skipped before, when
+          // transformChunk's TypeError was swallowed inside the try.
+          if (!parsed || typeof parsed !== "object") continue;
+          // The gateway's mid-stream failure frame: throw, never yield it as
+          // a chunk (see StreamError). Outside the try so it is not swallowed.
+          const failure = streamFailure(parsed);
+          if (failure) throw failure;
+          yield this.transformChunk(parsed);
         }
       }
     } finally {

@@ -192,6 +192,8 @@ export {
   type WalletAuthChallenge,
   RetiredEndpointError,
   APIError,
+  StreamError,
+  streamFailure,
   // Whether a failed request may be retried without paying twice
   retryDisposition,
   type RetryDisposition,
