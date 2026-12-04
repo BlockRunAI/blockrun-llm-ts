@@ -62,10 +62,12 @@ interface MusicJobFields {
  *
  * Generate music tracks with automatic x402 micropayments on Base chain:
  * MiniMax Music 2.5+ (the default, full-length ~3 minute songs), Google
- * Lyria 3.5 (songs whose length follows `durationSeconds` approximately), or
- * Google Lyria 3 Clip (30-second clips).
+ * Lyria 3.5 (songs whose length follows `durationSeconds` approximately),
+ * Google Lyria 3 Clip (30-second clips), or ElevenLabs Music v2.5 (exactly
+ * `durationSeconds`, no lyrics).
  *
- * Pricing: per track — see https://blockrun.ai/models
+ * Pricing: per track; ElevenLabs per second of `durationSeconds` — see
+ * https://blockrun.ai/models
  * Note: Generated URLs expire in ~24h — download immediately if needed.
  */
 export class MusicClient {

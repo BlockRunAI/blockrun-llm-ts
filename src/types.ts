@@ -726,22 +726,32 @@ export type MusicModelId =
   /** Google Lyria 3.5. Songs up to a few minutes; length follows `durationSeconds` approximately; ~15-60s; returns lyrics with timestamps. */
   | "google/lyria-3.5"
   /** Google Lyria 3 Clip. Always a 30-second clip (`durationSeconds` is ignored); ~15s. */
-  | "google/lyria-3-clip";
+  | "google/lyria-3-clip"
+  /**
+   * ElevenLabs Music v2.5. Returns exactly `durationSeconds` (5-240, default
+   * 30) and is priced PER SECOND of it; typically 3-7s. Takes no `lyrics` (the
+   * gateway refuses them with a 400 before any payment): describe the song in
+   * the prompt. Base, Solana and the account rail; not on Arc.
+   */
+  | "elevenlabs/music-v2.5";
 
 export interface MusicGenerateOptions {
   /**
    * Model ID (default: "minimax/music-2.5+"). Each is priced flat per track,
-   * whatever its length: see `GET /v1/audio/models` for the live price.
+   * whatever its length, except `elevenlabs/music-v2.5`, which is priced per
+   * second of `durationSeconds`: see `GET /v1/audio/models` for the live price.
    */
   model?: MusicModelId;
   /** Generate without vocals (default: true) */
   instrumental?: boolean;
-  /** Custom lyrics — cannot be used with instrumental: true */
+  /** Custom lyrics — cannot be used with instrumental: true, nor with `elevenlabs/music-v2.5` */
   lyrics?: string;
   /**
-   * Target length in seconds (5-240), sent as `duration_seconds`. Only
-   * `google/lyria-3.5` follows it, approximately; the clip is always 30s and
-   * MiniMax always ~3 min. Does not change the price.
+   * Target length in seconds (5-240), sent as `duration_seconds`.
+   * `elevenlabs/music-v2.5` returns exactly this length and is billed on it
+   * (default 30 when omitted); `google/lyria-3.5` follows it approximately;
+   * the clip is always 30s and MiniMax always ~3 min. Only ElevenLabs' price
+   * depends on it.
    */
   durationSeconds?: number;
 }

@@ -1294,16 +1294,22 @@ payment. Each option's model support and limits are documented on
 
 ### Music Generation
 
-`MusicClient` wraps `POST /v1/audio/generations`. Every model is priced flat per
-track, whatever its length; live prices are at https://blockrun.ai/pricing and
-`GET /api/v1/audio/models`. The returned URL is valid for about 24 hours, so
-download it.
+`MusicClient` wraps `POST /v1/audio/generations`. MiniMax and Lyria are priced
+flat per track, whatever its length; ElevenLabs Music is priced **per second**
+of the `durationSeconds` you ask for. Live prices are at
+https://blockrun.ai/pricing and `GET /api/v1/audio/models`. The returned URL is
+valid for about 24 hours, so download it.
 
 | Model | Length | Time |
 |---|---|---|
 | `minimax/music-2.5+` (default) | ~3 min full song | 1–3 min |
 | `google/lyria-3.5` | follows `durationSeconds` approximately, up to a few minutes | ~15–60 s |
 | `google/lyria-3-clip` | always 30 s | ~15 s |
+| `elevenlabs/music-v2.5` | exactly `durationSeconds` (5–240, default 30), billed per second | ~3–7 s |
+
+`elevenlabs/music-v2.5` takes no `lyrics` — the gateway answers 400 before any
+payment — so describe the song, vocals included, in the prompt. It is served on
+Base, Solana and the account rail, not on Arc.
 
 Lyria returns the lyrics it sang (with timestamps) in `data[0].lyrics`. A
 prompt the model's content policy refuses gets a 400 `content_policy_violation`
@@ -1330,6 +1336,12 @@ const lyria = await client.generate('indie pop about rain on the window', {
   durationSeconds: 60,
 });
 console.log(lyria.data[0].lyrics);
+
+// ElevenLabs Music v2.5: exactly 45 seconds, billed per second, no lyrics
+const jingle = await client.generate('bright acoustic jingle with whistling', {
+  model: 'elevenlabs/music-v2.5',
+  durationSeconds: 45,
+});
 ```
 
 ### Text-to-Speech & Sound Effects

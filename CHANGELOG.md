@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added — ElevenLabs Music v2.5
+
+- `MusicModelId` (and so `MusicGenerateOptions.model`) accepts
+  `elevenlabs/music-v2.5`. It returns exactly `durationSeconds` (5-240,
+  default 30) and is priced per second of it ($0.0025/s; Base adds its $0.001
+  fee). It takes no `lyrics`: the gateway refuses them with a 400 before any
+  payment. Served on Base, Solana and the account rail, not on Arc.
+
 ## [4.7.0] - 2026-12-03
 
 ### Added — Google Lyria music models
