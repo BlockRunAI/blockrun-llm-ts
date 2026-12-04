@@ -2,17 +2,6 @@
 
 ## [Unreleased]
 
-### Added — Google Lyria music models
-
-- `MusicGenerateOptions.model` accepts `google/lyria-3.5` and
-  `google/lyria-3-clip` next to `minimax/music-2.5+` (still the default) and
-  the legacy `minimax/music-2.5`. The union is exported as `MusicModelId`.
-- New `MusicGenerateOptions.durationSeconds`, sent as `duration_seconds`.
-  Lyria 3.5 follows it approximately; the clip is always 30s and MiniMax
-  always ~3 min. `SolanaLLMClient.music()` takes the same `durationSeconds`
-  and maps it to `duration_seconds`; a camelCase key used to go through
-  verbatim, and the gateway drops keys it does not know.
-
 ### Fixed — a stream that fails mid-answer throws `StreamError`
 
 After the 200 goes out, the gateway reports a failure as one last SSE frame
@@ -26,6 +15,19 @@ model had written it. Chunks before the failure are still yielded; then
 `upstream_rejected`, `settlement_failed`) and `errorType`. `streamFailure(frame)`
 is exported for callers that read `LLMClient.chatCompletionStream`'s raw
 `Response` themselves; that method still returns the response unread.
+
+## [4.7.0] - 2026-12-03
+
+### Added — Google Lyria music models
+
+- `MusicGenerateOptions.model` accepts `google/lyria-3.5` and
+  `google/lyria-3-clip` next to `minimax/music-2.5+` (still the default) and
+  the legacy `minimax/music-2.5`. The union is exported as `MusicModelId`.
+- New `MusicGenerateOptions.durationSeconds`, sent as `duration_seconds`.
+  Lyria 3.5 follows it approximately; the clip is always 30s and MiniMax
+  always ~3 min. `SolanaLLMClient.music()` takes the same `durationSeconds`
+  and maps it to `duration_seconds`; a camelCase key used to go through
+  verbatim, and the gateway drops keys it does not know.
 
 ## [4.6.4] - 2026-12-02
 
