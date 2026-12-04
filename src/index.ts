@@ -80,6 +80,7 @@ export {
   type AudioModel,
   type MusicClientOptions,
   type MusicGenerateOptions,
+  type MusicModelId,
   // Speech (TTS / sound effects) types
   type SpeechAudio,
   type SpeechResponse,

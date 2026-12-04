@@ -1294,9 +1294,20 @@ payment. Each option's model support and limits are documented on
 
 ### Music Generation
 
-`MusicClient` wraps `POST /v1/audio/generations` with `minimax/music-2.5+` (the
-default). A track takes 1–3 minutes; the returned URL is valid for about 24 hours,
-so download it.
+`MusicClient` wraps `POST /v1/audio/generations`. Every model is priced flat per
+track, whatever its length; live prices are at https://blockrun.ai/pricing and
+`GET /api/v1/audio/models`. The returned URL is valid for about 24 hours, so
+download it.
+
+| Model | Length | Time |
+|---|---|---|
+| `minimax/music-2.5+` (default) | ~3 min full song | 1–3 min |
+| `google/lyria-3.5` | follows `durationSeconds` approximately, up to a few minutes | ~15–60 s |
+| `google/lyria-3-clip` | always 30 s | ~15 s |
+
+Lyria returns the lyrics it sang (with timestamps) in `data[0].lyrics`. A
+prompt the model's content policy refuses gets a 400 `content_policy_violation`
+and is not charged.
 
 ```typescript
 import { MusicClient } from '@blockrun/llm';
@@ -1311,6 +1322,14 @@ const song = await client.generate('upbeat pop song', {
   instrumental: false,
   lyrics: 'Hello world, this is my song...',
 });
+
+// Google Lyria 3.5, about a minute long
+const lyria = await client.generate('indie pop about rain on the window', {
+  model: 'google/lyria-3.5',
+  instrumental: false,
+  durationSeconds: 60,
+});
+console.log(lyria.data[0].lyrics);
 ```
 
 ### Text-to-Speech & Sound Effects

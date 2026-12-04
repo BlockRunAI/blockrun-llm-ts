@@ -60,8 +60,10 @@ interface MusicJobFields {
 /**
  * BlockRun Music Generation Client.
  *
- * Generate full-length ~3 minute music tracks using MiniMax Music 2.5+
- * with automatic x402 micropayments on Base chain.
+ * Generate music tracks with automatic x402 micropayments on Base chain:
+ * MiniMax Music 2.5+ (the default, full-length ~3 minute songs), Google
+ * Lyria 3.5 (songs whose length follows `durationSeconds` approximately), or
+ * Google Lyria 3 Clip (30-second clips).
  *
  * Pricing: per track — see https://blockrun.ai/models
  * Note: Generated URLs expire in ~24h — download immediately if needed.
@@ -113,7 +115,7 @@ export class MusicClient {
   /**
    * Generate a music track from a text prompt.
    *
-   * Takes 1-3 minutes. Returns a CDN URL valid for ~24h.
+   * Takes 1-3 minutes on MiniMax, ~15-60s on Lyria. Returns a CDN URL valid for ~24h.
    *
    * @param prompt - Music style, mood, or description
    * @param options - Optional generation parameters
@@ -122,6 +124,12 @@ export class MusicClient {
    * @example
    * const result = await client.generate('chill lo-fi beats with piano');
    * console.log(result.data[0].url); // Download this URL — expires in 24h
+   *
+   * @example Google Lyria 3.5, about a minute long
+   * const result = await client.generate('indie pop about rain', {
+   *   model: 'google/lyria-3.5',
+   *   durationSeconds: 60,
+   * });
    *
    * @example With lyrics
    * const result = await client.generate('upbeat pop song', {
@@ -146,6 +154,7 @@ export class MusicClient {
       instrumental,
     };
     if (lyrics) body.lyrics = lyrics;
+    if (options?.durationSeconds !== undefined) body.duration_seconds = options.durationSeconds;
 
     return this.requestWithPayment("/v1/audio/generations", body);
   }
