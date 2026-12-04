@@ -120,6 +120,8 @@ export interface OpenAIChatCompletionChunk {
     };
     finish_reason: string | null;
   }>;
+  /** Token usage reported by the provider on this frame, when present. */
+  usage?: OpenAIChatCompletionResponse["usage"] | null;
 }
 
 /**
@@ -183,6 +185,7 @@ class StreamingResponse implements AsyncIterable<OpenAIChatCompletionChunk> {
   private transformChunk(data: Record<string, unknown>): OpenAIChatCompletionChunk {
     // Handle both OpenAI format and custom formats
     const choices = (data.choices as Array<Record<string, unknown>>) || [];
+    const usage = data.usage as OpenAIChatCompletionChunk["usage"];
 
     return {
       id: (data.id as string) || this.id,
@@ -204,6 +207,7 @@ class StreamingResponse implements AsyncIterable<OpenAIChatCompletionChunk> {
           finish_reason: (choice.finish_reason as string) || null,
         };
       }),
+      ...(usage !== undefined ? { usage } : {}),
     };
   }
 }
