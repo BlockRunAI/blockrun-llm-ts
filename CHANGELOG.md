@@ -10,6 +10,22 @@
   fee). It takes no `lyrics`: the gateway refuses them with a 400 before any
   payment. Served on Base, Solana and the account rail, not on Arc.
 
+## [4.8.0] - 2026-12-04
+
+### Fixed — a stream that fails mid-answer throws `StreamError`
+
+After the 200 goes out, the gateway reports a failure as one last SSE frame
+(`model: "error"`, and on Solana an OpenAI `error` object) followed by
+`[DONE]`. `chat.completions.create({ stream: true })`, `BlockrunClient.stream`
+and `SolanaLLMClient.stream` yielded that frame as an ordinary chunk, so the
+answer ended in `"\n\n[Error: The upstream provider failed ...]"` as if the
+model had written it. Chunks before the failure are still yielded; then
+`StreamError` (an `APIError`, `statusCode` 200) is thrown with the gateway's
+`code` (`deadline`, `stall`, `rate_limited`, `upstream_error`,
+`upstream_rejected`, `settlement_failed`) and `errorType`. `streamFailure(frame)`
+is exported for callers that read `LLMClient.chatCompletionStream`'s raw
+`Response` themselves; that method still returns the response unread.
+
 ## [4.7.0] - 2026-12-03
 
 ### Added — Google Lyria music models

@@ -11,6 +11,8 @@
  * @module
  */
 
+import { streamFailure } from "./types";
+
 /**
  * Yield each `data:` frame of an SSE response, parsed as JSON.
  *
@@ -26,6 +28,7 @@
  * @param response - a streaming response whose body has not been read.
  * @returns each decoded frame, in order.
  * @throws Error when the response carries no body to read.
+ * @throws StreamError when the gateway reports a failure mid-stream.
  */
 export async function* readSseFrames<T>(
   response: Response,
@@ -56,11 +59,17 @@ export async function* readSseFrames<T>(
         const data = trimmed.slice(6);
         if (data === "[DONE]") return;
 
+        let frame: unknown;
         try {
-          yield JSON.parse(data) as T;
+          frame = JSON.parse(data);
         } catch {
-          // Skip malformed JSON chunks
+          continue; // Skip malformed JSON chunks
         }
+        // The gateway's mid-stream failure frame: throw, never yield it as
+        // output (see StreamError). Outside the try so it is not swallowed.
+        const failure = streamFailure(frame);
+        if (failure) throw failure;
+        yield frame as T;
       }
     }
   } finally {

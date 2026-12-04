@@ -1743,3 +1743,84 @@ export class APIError extends BlockrunError {
     this.response = response;
   }
 }
+
+/**
+ * A stream that failed AFTER the 200 went out.
+ *
+ * Once the gateway has sent `200 text/event-stream` it cannot change the
+ * status, so a failure mid-answer arrives as one last SSE frame and then
+ * `[DONE]`. That frame used to be handed to the caller as an ordinary chunk,
+ * so the answer ended in `"\n\n[Error: The upstream provider failed ...]"` as
+ * if the model had written it.
+ *
+ * The frame is recognised by either marker (see {@link streamFailure}):
+ * - `error`: the OpenAI error object (`message`, `type`, `code`). Sol sends it
+ *   since 2026-11-22; the OpenAI SDKs throw on it too.
+ * - `model === "error"`: every gateway's failure frame has carried it from the
+ *   start, including those that send no `error` object yet.
+ *
+ * `statusCode` is the HTTP status the stream really had (200). `code` is the
+ * gateway's classification (`deadline`, `stall`, `rate_limited`,
+ * `upstream_error`, `upstream_rejected`, `settlement_failed`). Chunks that
+ * arrived before the failure were already yielded. A failed paid stream may
+ * still have been charged.
+ */
+export class StreamError extends APIError {
+  /** The gateway's failure code, when the frame carried one. */
+  readonly code?: string;
+  /** The OpenAI error `type` (`server_error`, `rate_limit_error`, ...), when present. */
+  readonly errorType?: string;
+  /** The failure frame as received. */
+  readonly frame: unknown;
+
+  constructor(message: string, options: { code?: string; errorType?: string; frame?: unknown } = {}) {
+    super(message, 200, options.frame);
+    this.name = "StreamError";
+    this.code = options.code;
+    this.errorType = options.errorType;
+    this.frame = options.frame;
+  }
+}
+
+const ERROR_FRAME_PREFIX = "[Error:";
+
+/** The `[Error: ...]` text a legacy failure frame carries in its content. */
+function frameText(frame: Record<string, unknown>): string | undefined {
+  const choices = frame.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return undefined;
+  const first = choices[0] as Record<string, unknown> | null;
+  const delta = first && typeof first === "object" ? (first.delta as Record<string, unknown> | undefined) : undefined;
+  const content = delta && typeof delta === "object" ? delta.content : undefined;
+  if (typeof content !== "string") return undefined;
+  let text = content.trim();
+  if (text.startsWith(ERROR_FRAME_PREFIX) && text.endsWith("]")) {
+    text = text.slice(ERROR_FRAME_PREFIX.length, -1).trim();
+  }
+  return text || undefined;
+}
+
+/**
+ * The {@link StreamError} a decoded SSE frame stands for, or `null`.
+ *
+ * A real model is never called `"error"`, so `model === "error"` alone is
+ * enough to know the frame is the gateway's. The `[Error:` text on its own is
+ * NOT a marker: a model may write it.
+ */
+export function streamFailure(frame: unknown): StreamError | null {
+  if (!frame || typeof frame !== "object" || Array.isArray(frame)) return null;
+  const f = frame as Record<string, unknown>;
+  const err = f.error;
+  if (err && typeof err === "object" && !Array.isArray(err)) {
+    const e = err as Record<string, unknown>;
+    const message =
+      typeof e.message === "string" && e.message.trim() ? e.message.trim() : frameText(f) ?? "The stream failed";
+    return new StreamError(message, {
+      code: typeof e.code === "string" ? e.code : undefined,
+      errorType: typeof e.type === "string" ? e.type : undefined,
+      frame,
+    });
+  }
+  if (typeof err === "string" && err.trim()) return new StreamError(err.trim(), { frame });
+  if (f.model === "error") return new StreamError(frameText(f) ?? "The stream failed", { frame });
+  return null;
+}
