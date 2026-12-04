@@ -9,8 +9,9 @@
   the legacy `minimax/music-2.5`. The union is exported as `MusicModelId`.
 - New `MusicGenerateOptions.durationSeconds`, sent as `duration_seconds`.
   Lyria 3.5 follows it approximately; the clip is always 30s and MiniMax
-  always ~3 min. `SolanaLLMClient.music()` already sends extra keys verbatim,
-  so pass `duration_seconds` there.
+  always ~3 min. `SolanaLLMClient.music()` takes the same `durationSeconds`
+  and maps it to `duration_seconds`; a camelCase key used to go through
+  verbatim, and the gateway drops keys it does not know.
 
 ## [4.6.4] - 2026-12-02
 

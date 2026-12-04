@@ -63,7 +63,7 @@ function res(status: number, body: unknown, headers: Record<string, string> = {}
   });
 }
 
-type Call = { method: string; url: string; headers: Record<string, string> };
+type Call = { method: string; url: string; headers: Record<string, string>; body?: string };
 function header(call: Call, name: string): string | undefined {
   const key = Object.keys(call.headers).find((k) => k.toLowerCase() === name.toLowerCase());
   return key ? call.headers[key] : undefined;
@@ -88,6 +88,7 @@ function stubFetch(handler: (call: Call, calls: Call[]) => Response | Promise<Re
       method: init?.method ?? "GET",
       url: String(url),
       headers: { ...(init?.headers as Record<string, string> | undefined) },
+      body: typeof init?.body === "string" ? init.body : undefined,
     };
     calls.push(call);
     return handler(call, calls);
@@ -325,6 +326,30 @@ describe("Solana music and image polls never pay", () => {
       expect(proofVerifies(g, "audio", "aud_9")).toBe(true);
     }
     expect(client.getSpending().calls).toBe(1);
+  });
+});
+
+describe("Solana music(): request body", () => {
+  async function postedBody(options: Parameters<InstanceType<typeof SolanaLLMClient>["music"]>[1]) {
+    const calls = stubFetch((call) => (hasPayment(call)
+      ? res(200, { status: "completed", data: [{ url: "https://x/t.mp3" }] })
+      : res(402, CHALLENGE)));
+    await new SolanaLLMClient({ privateKey: SOL_KEY }).music("indie pop", options);
+    const posts = calls.filter((c) => c.method === "POST").map((c) => JSON.parse(c.body!));
+    expect(posts.length).toBeGreaterThan(0);
+    for (const p of posts) expect(p).toEqual(posts[0]);
+    return posts[0];
+  }
+
+  it("maps durationSeconds to duration_seconds, like MusicClient.generate", async () => {
+    const body = await postedBody({ model: "google/lyria-3.5", durationSeconds: 90 });
+    expect(body).toEqual({ model: "google/lyria-3.5", prompt: "indie pop", instrumental: true, duration_seconds: 90 });
+    expect(body).not.toHaveProperty("durationSeconds");
+  });
+
+  it("sends no duration when none is given, and still forwards other keys verbatim", async () => {
+    const body = await postedBody({ model: "google/lyria-3-clip", extra_flag: "x" });
+    expect(body).toEqual({ model: "google/lyria-3-clip", prompt: "indie pop", instrumental: true, extra_flag: "x" });
   });
 });
 
