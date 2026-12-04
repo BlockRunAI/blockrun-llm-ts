@@ -1043,20 +1043,26 @@ export class SolanaLLMClient {
    * polled with a wallet signature, never another payment.
    *
    * @param prompt - music style, mood, or description.
-   * @param options - `model` (default `minimax/music-2.5+`), `instrumental`
-   *   (default true), `lyrics` (requires `instrumental: false`), `budgetMs`
-   *   (total wait, default 5 min); other keys are sent verbatim.
+   * @param options - `model` (default `minimax/music-2.5+`; also
+   *   `google/lyria-3.5` and the 30-second `google/lyria-3-clip`),
+   *   `instrumental` (default true), `lyrics` (requires `instrumental: false`),
+   *   `durationSeconds` (sent as `duration_seconds`, as on Base's
+   *   `MusicClient.generate`; only Lyria 3.5 follows it, approximately),
+   *   `budgetMs` (total wait, default 5 min); other keys are sent verbatim.
    */
   async music(
     prompt: string,
-    options: { model?: string; instrumental?: boolean; lyrics?: string; budgetMs?: number } & Record<string, unknown> = {}
+    options: { model?: string; instrumental?: boolean; lyrics?: string; durationSeconds?: number; budgetMs?: number } & Record<string, unknown> = {}
   ): Promise<MusicResponse> {
-    const { model, instrumental: instrumentalOption, lyrics: rawLyrics, budgetMs, ...rest } = options;
+    const { model, instrumental: instrumentalOption, lyrics: rawLyrics, durationSeconds, budgetMs, ...rest } = options;
     const instrumental = instrumentalOption ?? true;
     const lyrics = rawLyrics?.trim();
     if (instrumental && lyrics) throw new Error("Cannot specify lyrics when instrumental is true");
     const body: Record<string, unknown> = { ...rest, model: model || DEFAULT_MUSIC_MODEL, prompt, instrumental };
     if (lyrics) body.lyrics = lyrics;
+    // camelCase like MusicClient.generate: the gateway's schema reads only
+    // duration_seconds and silently drops an unknown durationSeconds key.
+    if (durationSeconds !== undefined) body.duration_seconds = durationSeconds;
     const data = await this.requestWithPaymentRaw(
       "/v1/audio/generations",
       body,

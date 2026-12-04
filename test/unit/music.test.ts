@@ -130,3 +130,31 @@ describe("MusicClient: a slow track answers 202 + poll_url", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("MusicClient: model choice", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function sentBody(options: Parameters<MusicClient["generate"]>[1]) {
+    const fetchMock = vi.fn().mockResolvedValueOnce(challenge()).mockResolvedValueOnce(json(200, TRACK));
+    vi.stubGlobal("fetch", fetchMock);
+    await new MusicClient({ privateKey: TEST_PRIVATE_KEY }).generate("indie pop", options);
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body as string));
+    expect(bodies[0]).toEqual(bodies[1]);
+    return bodies[0];
+  }
+
+  it("sends a Lyria model and durationSeconds as duration_seconds", async () => {
+    expect(await sentBody({ model: "google/lyria-3.5", instrumental: false, lyrics: "rain", durationSeconds: 90 })).toEqual({
+      model: "google/lyria-3.5", prompt: "indie pop", instrumental: false, lyrics: "rain", duration_seconds: 90,
+    });
+  });
+
+  it("sends no duration_seconds when none is given, and defaults to MiniMax", async () => {
+    expect(await sentBody(undefined)).toEqual({ model: "minimax/music-2.5+", prompt: "indie pop", instrumental: true });
+    expect(await sentBody({ model: "google/lyria-3-clip" })).toEqual({ model: "google/lyria-3-clip", prompt: "indie pop", instrumental: true });
+  });
+});
