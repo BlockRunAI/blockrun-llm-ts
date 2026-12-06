@@ -186,6 +186,30 @@ describe("controls", () => {
     expect(textOf(got as never)).toBe("Hello world");
   });
 
+  it("the OpenAI-compatible stream preserves usage from SSE frames", async () => {
+    const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
+    const internal = client as unknown as {
+      client: { chatCompletionStream: (...args: unknown[]) => Promise<Response> };
+    };
+    const usage = { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 };
+    vi.spyOn(internal.client, "chatCompletionStream").mockResolvedValue(
+      sseResponse(sseBody(chunk("A"), { ...chunk("B"), usage: null }, { ...chunk(), choices: [], usage }))
+    );
+
+    const stream = await client.chat.completions.create({
+      model: "openai/gpt-5.5",
+      messages: [{ role: "user", content: "hi" }],
+      stream: true,
+    });
+    const got = [];
+    for await (const c of stream) got.push(c);
+
+    expect(textOf(got)).toBe("AB");
+    expect(got[0]).not.toHaveProperty("usage");
+    expect(got[2]).toMatchObject({ choices: [], usage });
+    expect(got[1]).toHaveProperty("usage", null);
+  });
+
   it("the OpenAI-compatible stream still skips malformed and non-object frames", async () => {
     const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
     const internal = client as unknown as {
