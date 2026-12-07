@@ -41,8 +41,18 @@ function getTtl(endpoint: string): number {
   return 3600 * 1000;
 }
 
+/** JSON.stringify with object keys sorted recursively, so key order never changes the result. */
+function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, val) => {
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      return Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    }
+    return val;
+  });
+}
+
 function cacheKey(endpoint: string, body: Record<string, unknown>): string {
-  const keyData = JSON.stringify({ endpoint, body }, Object.keys({ endpoint, body }).sort());
+  const keyData = stableStringify({ endpoint, body });
   return crypto.createHash('sha256').update(keyData).digest('hex').slice(0, 16);
 }
 

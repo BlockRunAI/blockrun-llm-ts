@@ -66,6 +66,19 @@ describe('Cache Module', () => {
       saveToCache(endpoint, {}, { images: [] });
       expect(getCachedByRequest(endpoint, {})).toBeNull();
     });
+
+    it('should not collide for bodies that differ only in nested values', () => {
+      const endpoint = '/v1/search';
+      saveToCache(endpoint, { query: { q: 'apples' } }, { r: 'apples' });
+      expect(getCachedByRequest(endpoint, { query: { q: 'oranges' } })).toBeNull();
+      expect(getCachedByRequest(endpoint, { query: { q: 'apples' } })).toEqual({ r: 'apples' });
+    });
+
+    it('should produce the same key regardless of key order', () => {
+      const endpoint = '/v1/search';
+      saveToCache(endpoint, { a: 1, nested: { x: 1, y: 2 } }, { ok: true });
+      expect(getCachedByRequest(endpoint, { nested: { y: 2, x: 1 }, a: 1 })).toEqual({ ok: true });
+    });
   });
 
   describe('clearCache', () => {
