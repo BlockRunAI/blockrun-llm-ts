@@ -210,6 +210,36 @@ describe("controls", () => {
     expect(got[1]).toHaveProperty("usage", null);
   });
 
+  it("the OpenAI-compatible stream preserves delta.reasoning_content", async () => {
+    const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
+    const internal = client as unknown as {
+      client: { chatCompletionStream: (...args: unknown[]) => Promise<Response> };
+    };
+    const reasoning = (text: string) => ({
+      ...chunk(),
+      choices: [{ index: 0, delta: { reasoning_content: text }, finish_reason: null }],
+    });
+    vi.spyOn(internal.client, "chatCompletionStream").mockResolvedValue(
+      sseResponse(sseBody(reasoning("think "), reasoning("more"), chunk("Answer")))
+    );
+
+    const stream = await client.chat.completions.create({
+      model: "deepseek/deepseek-reasoner",
+      messages: [{ role: "user", content: "hi" }],
+      stream: true,
+    });
+    const got = [];
+    for await (const c of stream) got.push(c);
+
+    expect(got.map((c) => c.choices[0]?.delta.reasoning_content)).toEqual([
+      "think ",
+      "more",
+      undefined,
+    ]);
+    expect(got[2].choices[0].delta).not.toHaveProperty("reasoning_content");
+    expect(textOf(got)).toBe("Answer");
+  });
+
   it("the OpenAI-compatible stream still skips malformed and non-object frames", async () => {
     const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
     const internal = client as unknown as {
