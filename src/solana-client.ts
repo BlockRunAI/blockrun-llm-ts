@@ -518,6 +518,8 @@ export class SolanaLLMClient {
       maxTokens: options?.maxTokens,
       temperature: options?.temperature,
       topP: options?.topP,
+      frequencyPenalty: options?.frequencyPenalty,
+      presencePenalty: options?.presencePenalty,
       search: options?.search,
       searchParameters: options?.searchParameters,
       responseFormat: options?.responseFormat,
@@ -553,6 +555,8 @@ export class SolanaLLMClient {
       };
       if (options?.temperature !== undefined) body.temperature = options.temperature;
       if (options?.topP !== undefined) body.top_p = options.topP;
+      if (options?.frequencyPenalty !== undefined) body.frequency_penalty = options.frequencyPenalty;
+      if (options?.presencePenalty !== undefined) body.presence_penalty = options.presencePenalty;
       // Gateway wire format is snake_case; the camelCase object was stripped (see search-wire.ts).
       if (options?.searchParameters !== undefined) body.search_parameters = toWireSearchParameters(options.searchParameters);
       else if (options?.search === true) body.search_parameters = { mode: "on" };
@@ -682,6 +686,8 @@ export class SolanaLLMClient {
       maxTokens: options.maxTokens,
       temperature: options.temperature,
       topP: options.topP,
+      frequencyPenalty: options.frequencyPenalty,
+      presencePenalty: options.presencePenalty,
       search: options.search,
       searchParameters: options.searchParameters,
       tools: options.tools,

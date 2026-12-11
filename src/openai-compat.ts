@@ -116,6 +116,8 @@ export interface OpenAIChatCompletionChunk {
     delta: {
       role?: "assistant";
       content?: string;
+      /** Reasoning text streamed by reasoning-capable models (DeepSeek, Grok). */
+      reasoning_content?: string;
       tool_calls?: OpenAIChatCompletionChunkToolCall[];
     };
     finish_reason: string | null;
@@ -202,6 +204,9 @@ class StreamingResponse implements AsyncIterable<OpenAIChatCompletionChunk> {
           delta: {
             role: delta.role as "assistant" | undefined,
             content: delta.content as string | undefined,
+            ...(typeof delta.reasoning_content === "string"
+              ? { reasoning_content: delta.reasoning_content }
+              : {}),
             ...(toolCalls ? { tool_calls: toolCalls } : {}),
           },
           finish_reason: (choice.finish_reason as string) || null,
@@ -237,6 +242,8 @@ class ChatCompletions {
         maxTokens: params.max_tokens,
         temperature: params.temperature,
         topP: params.top_p,
+        frequencyPenalty: params.frequency_penalty,
+        presencePenalty: params.presence_penalty,
         tools: params.tools,
         toolChoice: params.tool_choice,
         responseFormat: params.response_format,
@@ -256,6 +263,8 @@ class ChatCompletions {
         maxTokens: params.max_tokens,
         temperature: params.temperature,
         topP: params.top_p,
+        frequencyPenalty: params.frequency_penalty,
+        presencePenalty: params.presence_penalty,
         tools: params.tools,
         toolChoice: params.tool_choice,
         responseFormat: params.response_format,
