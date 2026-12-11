@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The OpenAI-compatible client forwards `frequency_penalty` and `presence_penalty`
+  (declared on its params type but dropped by `create()`); `ChatOptions` and
+  `ChatCompletionOptions` gain `frequencyPenalty` / `presencePenalty`, sent on the
+  gateway body only when set.
+
 ## [4.9.0] - 2026-12-04
 
 ### Added — ElevenLabs Music v2.5

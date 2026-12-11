@@ -445,6 +445,10 @@ export interface ChatOptions {
   temperature?: number;
   /** Nucleus sampling parameter */
   topP?: number;
+  /** Frequency penalty (-2 to 2), sent as `frequency_penalty`; omitted when unset */
+  frequencyPenalty?: number;
+  /** Presence penalty (-2 to 2), sent as `presence_penalty`; omitted when unset */
+  presencePenalty?: number;
   /** Enable Live Search (shortcut for searchParameters.mode = "on") */
   search?: boolean;
   /** Full Live Search configuration (for search-enabled models) */
@@ -478,6 +482,10 @@ export interface ChatCompletionOptions {
   temperature?: number;
   /** Nucleus sampling parameter */
   topP?: number;
+  /** Frequency penalty (-2 to 2), sent as `frequency_penalty`; omitted when unset */
+  frequencyPenalty?: number;
+  /** Presence penalty (-2 to 2), sent as `presence_penalty`; omitted when unset */
+  presencePenalty?: number;
   /** Enable Live Search (shortcut for searchParameters.mode = "on") */
   search?: boolean;
   /** Full Live Search configuration (for search-enabled models) */

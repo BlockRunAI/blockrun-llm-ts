@@ -268,6 +268,8 @@ export class LLMClient {
       maxTokens: options?.maxTokens,
       temperature: options?.temperature,
       topP: options?.topP,
+      frequencyPenalty: options?.frequencyPenalty,
+      presencePenalty: options?.presencePenalty,
       search: options?.search,
       searchParameters: options?.searchParameters,
       responseFormat: options?.responseFormat,
@@ -362,6 +364,8 @@ export class LLMClient {
       maxTokens: options?.maxTokens,
       temperature: options?.temperature,
       topP: options?.topP,
+      frequencyPenalty: options?.frequencyPenalty,
+      presencePenalty: options?.presencePenalty,
       search: options?.search,
       searchParameters: options?.searchParameters,
       responseFormat: options?.responseFormat,
@@ -403,6 +407,8 @@ export class LLMClient {
       maxTokens: options.maxTokens,
       temperature: options.temperature,
       topP: options.topP,
+      frequencyPenalty: options.frequencyPenalty,
+      presencePenalty: options.presencePenalty,
       search: options.search,
       searchParameters: options.searchParameters,
       tools: options.tools,
@@ -513,6 +519,8 @@ export class LLMClient {
       };
       if (options?.temperature !== undefined) body.temperature = options.temperature;
       if (options?.topP !== undefined) body.top_p = options.topP;
+      if (options?.frequencyPenalty !== undefined) body.frequency_penalty = options.frequencyPenalty;
+      if (options?.presencePenalty !== undefined) body.presence_penalty = options.presencePenalty;
       // Gateway wire format is snake_case; the camelCase object was stripped (see search-wire.ts).
       if (options?.searchParameters !== undefined) {
         body.search_parameters = toWireSearchParameters(options.searchParameters);
@@ -963,6 +971,8 @@ export class LLMClient {
     };
     if (options?.temperature !== undefined) body.temperature = options.temperature;
     if (options?.topP !== undefined) body.top_p = options.topP;
+    if (options?.frequencyPenalty !== undefined) body.frequency_penalty = options.frequencyPenalty;
+    if (options?.presencePenalty !== undefined) body.presence_penalty = options.presencePenalty;
     if (options?.tools !== undefined) body.tools = toWireTools(options.tools);
     if (options?.toolChoice !== undefined) body.tool_choice = options.toolChoice;
     if (options?.responseFormat !== undefined) body.response_format = options.responseFormat;
