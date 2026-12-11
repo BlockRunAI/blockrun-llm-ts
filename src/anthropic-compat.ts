@@ -1,5 +1,6 @@
 import { resolveApiKeyAuth, requireWallet, type ApiKeyAuth, type ApiKeyOptions } from "./api-key.js";
 import { gatewayFetch } from "./gateway-fetch.js";
+import Anthropic from '@anthropic-ai/sdk';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Account } from 'viem/accounts';
 import {
@@ -27,9 +28,7 @@ export interface BlockRunAnthropicOptions extends ApiKeyOptions, SpendLimitOptio
 // ======================================================================
 
 export class AnthropicClient {
-  private _client: import('@anthropic-ai/sdk').default | null = null;
-  private _clientPromise: Promise<import('@anthropic-ai/sdk').default> | null =
-    null;
+  private _client: Anthropic;
   private apiAuth?: ApiKeyAuth;
   get authMode(): "api-key" | "wallet" { return this.apiAuth ? "api-key" : "wallet"; }
   private walletKey?: `0x${string}`;
@@ -54,29 +53,17 @@ export class AnthropicClient {
     validateApiUrl(apiUrl);
     this._apiUrl = apiUrl.replace(/\/$/, '');
     this._timeout = options.timeout ?? DEFAULT_TIMEOUT;
-  }
-
-  private async _getClient(): Promise<import('@anthropic-ai/sdk').default> {
-    if (this._client) return this._client;
-    if (this._clientPromise) return this._clientPromise;
-
-    this._clientPromise = (async () => {
-      const { default: Anthropic } = await import('@anthropic-ai/sdk');
-      this._client = new Anthropic({
-        baseURL: this._apiUrl,
-        apiKey: 'blockrun',
-        fetch: this._x402Fetch.bind(this),
-        // Never let the Anthropic SDK retry. It retries 408/409/429/5xx and
-        // connection errors by calling this fetch again, which in wallet mode
-        // runs the whole x402 flow and signs a NEW payment each time (three
-        // payments for one call at the default maxRetries of 2); in account
-        // mode the POST itself may already be billed.
-        maxRetries: 0,
-      });
-      return this._client;
-    })();
-
-    return this._clientPromise;
+    this._client = new Anthropic({
+      baseURL: this._apiUrl,
+      apiKey: 'blockrun',
+      fetch: this._x402Fetch.bind(this),
+      // Never let the Anthropic SDK retry. It retries 408/409/429/5xx and
+      // connection errors by calling this fetch again, which in wallet mode
+      // runs the whole x402 flow and signs a NEW payment each time (three
+      // payments for one call at the default maxRetries of 2); in account
+      // mode the POST itself may already be billed.
+      maxRetries: 0,
+    });
   }
 
   private async _x402Fetch(
@@ -166,20 +153,8 @@ export class AnthropicClient {
     }
   }
 
-  get messages(): import('@anthropic-ai/sdk').default['messages'] {
-    const handler: ProxyHandler<object> = {
-      get: (_target, prop) => {
-        return async (...args: unknown[]) => {
-          const client = await this._getClient();
-          const messages = client.messages as unknown as Record<
-            string,
-            (...a: unknown[]) => unknown
-          >;
-          return messages[prop as string](...args);
-        };
-      },
-    };
-    return new Proxy({}, handler) as import('@anthropic-ai/sdk').default['messages'];
+  get messages(): Anthropic['messages'] {
+    return this._client.messages;
   }
 
   getWalletAddress(): string {
