@@ -8,6 +8,11 @@
   (declared on its params type but dropped by `create()`); `ChatOptions` and
   `ChatCompletionOptions` gain `frequencyPenalty` / `presencePenalty`, sent on the
   gateway body only when set.
+- Response cache key no longer ignores nested request fields: `cacheKey`
+  serialized the body with a top-level key allow-list, which dropped every
+  nested value, so requests such as `{ query: { q: 'a' } }` and
+  `{ query: { q: 'b' } }` shared one cache entry. Keys are now built from a
+  recursively key-sorted serialization.
 
 ## [4.9.0] - 2026-12-04
 
