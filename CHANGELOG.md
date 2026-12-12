@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- `chatCompletionStream` forwards Live Search. `searchParameters` go out as
+  snake_case `search_parameters`, and `search: true` as `{ mode: "on" }`, the
+  same way `chatCompletion` already does. A `blockrun/*` alias that asks for
+  search is routed onto `xai/*`; `searchParameters` with `mode: "off"` is still
+  sent and does not change the route.
 - The OpenAI-compatible client forwards `frequency_penalty` and `presence_penalty`
   (declared on its params type but dropped by `create()`); `ChatOptions` and
   `ChatCompletionOptions` gain `frequencyPenalty` / `presencePenalty`, sent on the

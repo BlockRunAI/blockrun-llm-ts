@@ -955,6 +955,8 @@ export class LLMClient {
           requiresStructuredOutput: options?.responseFormat !== undefined,
           tools: options?.tools,
           toolChoice: options?.toolChoice,
+          search: options?.search,
+          searchParameters: options?.searchParameters,
           conversationChars,
           hasVision,
         },
@@ -973,6 +975,12 @@ export class LLMClient {
     if (options?.topP !== undefined) body.top_p = options.topP;
     if (options?.frequencyPenalty !== undefined) body.frequency_penalty = options.frequencyPenalty;
     if (options?.presencePenalty !== undefined) body.presence_penalty = options.presencePenalty;
+    // Gateway wire format is snake_case; the camelCase object was stripped (see search-wire.ts).
+    if (options?.searchParameters !== undefined) {
+      body.search_parameters = toWireSearchParameters(options.searchParameters);
+    } else if (options?.search === true) {
+      body.search_parameters = { mode: "on" };
+    }
     if (options?.tools !== undefined) body.tools = toWireTools(options.tools);
     if (options?.toolChoice !== undefined) body.tool_choice = options.toolChoice;
     if (options?.responseFormat !== undefined) body.response_format = options.responseFormat;
