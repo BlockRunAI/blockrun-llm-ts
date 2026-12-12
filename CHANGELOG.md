@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Docs
+
+- README model list: added GPT-6.3 Astra (`openai/gpt-6.3-astra`), OpenAI's
+  new flagship, listed 2026-12-11 on Base, Solana and Arc at 6.2 Astra's
+  $8/$40 with a 1.05M context. `chat()` reaches it by id like any catalog
+  model; smart routing is unchanged.
+
 ### Fixed
 
 - The OpenAI-compatible client forwards `frequency_penalty` and `presence_penalty`

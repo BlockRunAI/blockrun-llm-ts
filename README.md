@@ -992,13 +992,15 @@ gateway's health check holds it back; it stays on the free tier.
 
 GPT-6: Astra is the flagship for long-horizon agentic work and computer use,
 Sol the cost-efficient tier for complex coding, Luna the fast low-cost tier.
-GPT-6.2 refreshes Astra and Sol at the same tiers.
+GPT-6.2 refreshes Astra and Sol at the same tiers, and GPT-6.3 Astra is the
+newest flagship, at 6.2 Astra's price.
 GPT-5.6: three tiers on one base (Sol deepest reasoning, Terra balanced, Luna
 cheap and fast), each with a `-pro` sibling that thinks longer at the same
 token price.
 
 | Model | Context | Notes |
 |---|---|---|
+| `openai/gpt-6.3-astra` | 1.05M | OpenAI's newest flagship for the hardest long-horizon work, with vision and reasoning |
 | `openai/gpt-6.2-astra` | 1.05M | GPT-6.2 flagship for the hardest long-horizon work |
 | `openai/gpt-6.2-sol` | 1.05M | Everyday GPT-6.2 for coding and agents at scale |
 | `openai/gpt-6.1-sol` | 1.05M |  |
