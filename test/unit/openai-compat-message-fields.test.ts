@@ -30,7 +30,7 @@ describe("OpenAI-compatible non-streaming message fields", () => {
       reasoning_content: "because",
       thinking: "hmm",
       annotations: [
-        { type: "url_citation", url_citation: { url: "https://example.com", title: "Example" } },
+        { type: "url_citation" as const, url: "https://example.com", title: "Example" },
       ],
     };
 
