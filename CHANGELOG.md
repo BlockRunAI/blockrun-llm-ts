@@ -2,10 +2,17 @@
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-12
+
+### Added
+
+- `ChatOptions` and `ChatCompletionOptions` take `frequencyPenalty` and
+  `presencePenalty` (see Fixed below for the OpenAI-compatible client).
+
 ### Docs
 
 - README model list: added GPT-6.3 Astra (`openai/gpt-6.3-astra`), OpenAI's
-  new flagship, listed 2026-12-11 on Base, Solana and Arc at 6.2 Astra's
+  new flagship, live on Base, Solana, Arc and api.blockrun.ai at 6.2 Astra's
   $8/$40 with a 1.05M context. `chat()` reaches it by id like any catalog
   model; smart routing is unchanged.
 
@@ -25,6 +32,17 @@
   nested value, so requests such as `{ query: { q: 'a' } }` and
   `{ query: { q: 'b' } }` shared one cache entry. Keys are now built from a
   recursively key-sorted serialization.
+- OpenAI-compatible streams keep `usage`. A chunk that carries token usage
+  (the final frame with `stream_options.include_usage`) passes it through
+  instead of dropping it.
+- OpenAI-compatible streams keep `delta.reasoning_content`, the reasoning text
+  DeepSeek and Grok stream before the answer.
+- `AnthropicClient.messages` is the Anthropic SDK's own messages resource. It
+  was a Proxy that wrapped every property in an async function, so
+  `messages.stream()` resolved to a Promise without `.on()` /
+  `.finalMessage()`, and `messages.batches` was a function instead of the
+  batches resource. The SDK still never retries (a retry would sign a second
+  payment).
 
 ## [4.9.0] - 2026-12-04
 
