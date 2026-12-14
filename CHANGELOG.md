@@ -2,11 +2,15 @@
 
 ## [Unreleased]
 
+## [4.10.1] - 2026-12-13
+
 ### Fixed
 
 - The OpenAI-compatible client's non-streaming `chat.completions.create` now
   keeps `message.reasoning_content`, `message.thinking` and
-  `message.annotations` instead of dropping them from the response.
+  `message.annotations` instead of dropping them from the response. The
+  exported `OpenAIChatCompletionChoice` message type declares all three as
+  optional fields.
 
 ## [4.10.0] - 2026-12-12
 
