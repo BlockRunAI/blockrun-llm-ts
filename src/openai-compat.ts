@@ -32,6 +32,7 @@ import type {
   Tool,
   ToolCall,
   ToolChoice,
+  UrlCitation,
   ReasoningEffort,
   SpendLimitOptions,
 } from "./types";
@@ -78,6 +79,11 @@ export interface OpenAIChatCompletionChoice {
     role: "assistant";
     content?: string | null;
     tool_calls?: ToolCall[];
+    /** Reasoning text returned by reasoning-capable models (DeepSeek, Grok). */
+    reasoning_content?: string;
+    thinking?: string;
+    /** URL citations with positions (xAI search answers). */
+    annotations?: UrlCitation[];
   };
   finish_reason: "stop" | "length" | "content_filter" | "tool_calls" | null;
 }
@@ -281,15 +287,21 @@ class ChatCompletions {
       object: "chat.completion",
       created: response.created || Math.floor(Date.now() / 1000),
       model: response.model,
-      choices: response.choices.map((choice, index) => ({
-        index: choice.index ?? index,
-        message: {
-          role: "assistant" as const,
-          content: choice.message.content,
-          tool_calls: choice.message.tool_calls,
-        },
-        finish_reason: choice.finish_reason || "stop",
-      })),
+      choices: response.choices.map((choice, index) => {
+        const { content, tool_calls, reasoning_content, thinking, annotations } = choice.message;
+        return {
+          index: choice.index ?? index,
+          message: {
+            role: "assistant" as const,
+            content,
+            tool_calls,
+            ...(reasoning_content !== undefined ? { reasoning_content } : {}),
+            ...(thinking !== undefined ? { thinking } : {}),
+            ...(annotations !== undefined ? { annotations } : {}),
+          },
+          finish_reason: choice.finish_reason || "stop",
+        };
+      }),
       usage: response.usage,
       routing: response.routing,
     };
