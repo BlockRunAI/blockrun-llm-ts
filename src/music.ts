@@ -40,6 +40,7 @@ import {
   buildPaymentRejectedError,
   paymentRejectedErrorFromBody,
   resolveMaxCostPerCall,
+  resolvePollUrlOnOrigin,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -289,9 +290,7 @@ export class MusicClient {
     paymentHeader: string,
     costUsd: number
   ): Promise<MusicResponse> {
-    const pollUrl = pollPath.startsWith("/api/")
-      ? `${this.apiUrl.replace(/\/api$/, "")}${pollPath}`
-      : `${this.apiUrl}${pollPath.startsWith("/") ? "" : "/"}${pollPath}`;
+    const pollUrl = resolvePollUrlOnOrigin(pollPath, this.apiUrl);
 
     const startedAt = Date.now();
     while (Date.now() - startedAt < POLL_MAX_DURATION_MS) {

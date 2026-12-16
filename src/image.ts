@@ -42,6 +42,7 @@ import {
   buildPaymentRejectedError,
   paymentRejectedErrorFromBody,
   resolveMaxCostPerCall,
+  resolvePollUrlOnOrigin,
 } from "./validation";
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
@@ -59,6 +60,7 @@ const DEFAULT_TIMEOUT = 200000; // gpt-image-2 at >=1536px can take ~180s server
 // inside the inline window. We poll the GET endpoint until status=completed.
 const POLL_INTERVAL_MS = 3_000;
 const POLL_MAX_DURATION_MS = 300_000; // 5 minutes — enough for the slowest known image model
+const TRANSIENT_POLL_STATUSES = new Set([502, 503, 504]);
 
 /**
  * BlockRun Image Generation Client.
@@ -406,27 +408,27 @@ export class ImageClient {
     pollPath: string,
     paymentHeader: string
   ): Promise<ImageResponse> {
-    // pollPath looks like "/api/v1/images/generations/{jobId}" — resolve it
-    // against the API base. apiUrl already includes "/api"; if the path
-    // starts with "/api/", strip the duplicate prefix.
-    const pollUrl = pollPath.startsWith("/api/")
-      ? `${this.apiUrl.replace(/\/api$/, "")}${pollPath}`
-      : `${this.apiUrl}${pollPath.startsWith("/") ? "" : "/"}${pollPath}`;
+    const pollUrl = resolvePollUrlOnOrigin(pollPath, this.apiUrl);
 
     const startedAt = Date.now();
     while (Date.now() - startedAt < POLL_MAX_DURATION_MS) {
       await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
 
-      const pollResp = await this.fetchWithTimeout(pollUrl, {
-        method: "GET",
-        headers: {
-          "PAYMENT-SIGNATURE": paymentHeader,
-          "X-PAYMENT": paymentHeader,
-        },
-      });
+      let pollResp: Response;
+      try {
+        pollResp = await this.fetchWithTimeout(pollUrl, {
+          method: "GET",
+          headers: {
+            "PAYMENT-SIGNATURE": paymentHeader,
+            "X-PAYMENT": paymentHeader,
+          },
+        });
+      } catch {
+        continue;
+      }
 
-      // 202 = still queued/in_progress; keep polling.
-      if (pollResp.status === 202) {
+      // 202 = still queued/in_progress; 502/503/504 = transient gateway hiccup.
+      if (pollResp.status === 202 || TRANSIENT_POLL_STATUSES.has(pollResp.status)) {
         continue;
       }
 
