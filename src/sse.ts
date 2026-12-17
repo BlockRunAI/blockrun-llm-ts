@@ -43,14 +43,18 @@ export async function* readSseFrames<T>(
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += decoder.decode();
+      } else {
+        buffer += decoder.decode(value, { stream: true });
+      }
 
-      buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
       // The last element is whatever came after the final newline — a partial
       // frame the next read completes. Yielding it would emit half a JSON
-      // object as malformed and lose the whole frame.
-      buffer = lines.pop() || "";
+      // object as malformed and lose the whole frame. At EOF, flush it so a
+      // final frame without a trailing newline is not dropped.
+      buffer = done ? "" : lines.pop() || "";
 
       for (const line of lines) {
         const trimmed = line.trim();
@@ -71,6 +75,8 @@ export async function* readSseFrames<T>(
         if (failure) throw failure;
         yield frame as T;
       }
+
+      if (done) break;
     }
   } finally {
     reader.releaseLock();
