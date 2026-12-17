@@ -39,9 +39,23 @@ describe("OpenAI-compatible non-streaming message fields", () => {
     expect(message).toMatchObject({ content: "ok", ...extended });
   });
 
+  it("keeps refusal when the model refuses a request", async () => {
+    const message = await createWith({
+      role: "assistant",
+      content: null,
+      refusal: "I cannot assist with that request.",
+    });
+
+    expect(message).toMatchObject({
+      content: null,
+      refusal: "I cannot assist with that request.",
+    });
+  });
+
   it("leaves the fields absent when the gateway omits them", async () => {
     const message = await createWith({ role: "assistant", content: "ok" });
 
+    expect(message).not.toHaveProperty("refusal");
     expect(message).not.toHaveProperty("reasoning_content");
     expect(message).not.toHaveProperty("thinking");
     expect(message).not.toHaveProperty("annotations");
