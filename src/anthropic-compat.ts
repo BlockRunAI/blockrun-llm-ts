@@ -79,10 +79,11 @@ export class AnthropicClient {
 
     try {
       const mergedInit = { ...init, signal: controller.signal };
-      if (this.apiAuth) return await this.apiAuth.fetch(input, mergedInit, false);
-      let response = await gatewayFetch(input, mergedInit);
+      let response = this.apiAuth
+        ? await this.apiAuth.fetch(input, mergedInit, false)
+        : await gatewayFetch(input, mergedInit);
 
-      if (response.status === 402) {
+      if (!this.apiAuth && response.status === 402) {
         let paymentHeader = response.headers.get('payment-required');
 
         if (!paymentHeader) {
@@ -146,9 +147,13 @@ export class AnthropicClient {
         }
       }
 
+      // The abort listener stays on: the body is still being read, and this is
+      // how stream.abort() and the caller's signal reach it.
       return response;
-    } finally {
+    } catch (error) {
       callerSignal?.removeEventListener('abort', onAbort);
+      throw error;
+    } finally {
       clearTimeout(timeoutId);
     }
   }
