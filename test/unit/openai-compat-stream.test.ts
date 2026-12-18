@@ -51,4 +51,31 @@ describe("OpenAI-compatible streaming", () => {
     expect(deltas.map((delta) => delta.function?.arguments ?? "").join("")).toBe('{"city":"Paris"}');
     expect(chunks.at(-1)?.choices[0]?.finish_reason).toBe("tool_calls");
   });
+
+  it("preserves refusal deltas in streaming responses", async () => {
+    const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
+    const internal = client as unknown as {
+      client: { chatCompletionStream: (...args: unknown[]) => Promise<Response> };
+    };
+    vi.spyOn(internal.client, "chatCompletionStream").mockResolvedValue(
+      sse(
+        'data: {"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","refusal":"I cannot "}}]}',
+        'data: {"id":"c1","choices":[{"index":0,"delta":{"refusal":"help with that."}}]}',
+        'data: {"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
+        "data: [DONE]"
+      )
+    );
+
+    const stream = await client.chat.completions.create({
+      model: "openai/gpt-5.2",
+      messages: [{ role: "user", content: "restricted" }],
+      stream: true,
+    });
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+
+    const refusalText = chunks.map((chunk) => chunk.choices[0]?.delta.refusal ?? "").join("");
+    expect(refusalText).toBe("I cannot help with that.");
+    expect(chunks.at(-1)?.choices[0]?.delta).not.toHaveProperty("refusal");
+  });
 });
