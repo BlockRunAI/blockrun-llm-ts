@@ -28,6 +28,7 @@ import {
   type Spending,
   APIError,
   PaymentError,
+  RedirectRefusedError,
 } from "./types";
 import {
   createPaymentPayload,
@@ -423,7 +424,8 @@ export class ImageClient {
             "X-PAYMENT": paymentHeader,
           },
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof RedirectRefusedError) throw err;
         continue;
       }
 

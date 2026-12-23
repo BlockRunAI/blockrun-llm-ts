@@ -27,6 +27,7 @@ import {
   type Spending,
   APIError,
   PaymentError,
+  RedirectRefusedError,
 } from "./types";
 import {
   createPaymentPayload,
@@ -302,7 +303,8 @@ export class MusicClient {
           method: "GET",
           headers: { "PAYMENT-SIGNATURE": paymentHeader },
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof RedirectRefusedError) throw err;
         continue;
       }
 
