@@ -186,6 +186,9 @@ export class ApiKeyAuth {
       }
     }
     if (data.status === "completed") return data as T;
+    if (["failed", "cancelled", "canceled"].includes(String(data.status))) {
+      throw new APIError("Account API job failed or was cancelled", 502, sanitizeErrorResponse(data));
+    }
     throw new APIError("Account API job polling timed out; check the job before submitting again.", 504, { poll_url: url });
   }
 }
