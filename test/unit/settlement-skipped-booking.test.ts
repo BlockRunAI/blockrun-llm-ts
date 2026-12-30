@@ -321,7 +321,7 @@ const SITES: Site[] = [
   },
   {
     name: "VoiceClient call",
-    expectUsd: 0.54,
+    expectUsd: QUOTE_USD,
     run: async (headers) => {
       const client = new VoiceClient({ privateKey: TEST_PRIVATE_KEY });
       stubFetch((c) => (c.paid ? json({ call_id: "c1", status: "queued" }, headers) : challenge(`${API}/v1/voice/call`)));
