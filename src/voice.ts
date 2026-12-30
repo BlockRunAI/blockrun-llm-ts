@@ -58,7 +58,6 @@ import {
 
 const DEFAULT_API_URL = "https://blockrun.ai/api";
 const DEFAULT_TIMEOUT = 60_000; // initiation returns quickly
-const CALL_PRICE_USD = 0.54;
 const VALID_MODELS = new Set(["base", "enhanced", "turbo"]);
 
 /**
@@ -283,7 +282,8 @@ export class VoiceClient {
     // A skipped settlement (X-Settlement-Skipped / X-Payment-Waived) moved nothing: book nothing.
     if (!settlementSkipped(retryResponse)) {
       this.sessionCalls++;
-      this.sessionTotalUsd += CALL_PRICE_USD;
+      const paidUsd = Number(details.amount) / 1_000_000; // USDC has 6 decimals
+      if (Number.isFinite(paidUsd)) this.sessionTotalUsd += paidUsd;
     }
 
     const txHash = retryResponse.headers.get("x-payment-receipt") || retryResponse.headers.get("X-Payment-Receipt");
