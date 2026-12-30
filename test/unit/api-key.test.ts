@@ -185,6 +185,20 @@ describe('account asynchronous jobs', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await promise).toMatchObject({ status: 'completed' });
   });
+  it.each(['failed', 'cancelled', 'canceled'] as const)('reports %s instead of 504 timeout when the final poll reaches the deadline', async status => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(json({ id: 'job-1', status: 'queued', poll_url: '/api/v1/videos/generations/job-1' }, 202))
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(Date.now() + 2_000);
+        return json({ id: 'job-1', status, error: 'generation stopped' });
+      });
+    const failing = new VideoClient().generate('cat', { budgetMs: 6_000 }).catch(e => e);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await failing).toMatchObject({
+      statusCode: 502,
+      message: 'Account API job failed or was cancelled',
+    });
+  });
 });
 
 describe('account transient retries', () => {
