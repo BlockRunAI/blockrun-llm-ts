@@ -1018,7 +1018,7 @@ export class LLMClient {
               "PAYMENT-SIGNATURE": signed.paymentPayload,
             },
             body: JSON.stringify(body),
-          });
+          }, options?.timeout);
         } catch (err) {
           this.preAuthCache.delete(cacheKey);
           throw withDisposition(err, "paid-or-in-doubt");
@@ -1049,7 +1049,7 @@ export class LLMClient {
       method: "POST",
       headers: { "Content-Type": "application/json", "User-Agent": USER_AGENT },
       body: JSON.stringify(body),
-    });
+    }, options?.timeout);
 
     if (firstResp.status !== 402) {
       if (!firstResp.ok) {
@@ -1083,7 +1083,7 @@ export class LLMClient {
         "PAYMENT-SIGNATURE": paymentPayload,
       },
       body: JSON.stringify(body),
-    });
+    }, options?.timeout);
 
     if (streamResp.status === 402) throw await buildPaymentRejectedError(streamResp, { replay: namesEarlierResult });
     if (!streamResp.ok) {
