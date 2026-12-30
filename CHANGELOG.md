@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The OpenAI-compatible client now preserves `message.refusal` on non-streaming
+  `chat.completions.create` responses and `delta.refusal` on streaming chunks
+  instead of dropping them. The exported `OpenAIChatCompletionChoice`,
+  `OpenAIChatCompletionChunk` and `ChatMessage` types declare `refusal` as an
+  optional field.
+
 ## [4.10.1] - 2026-12-13
 
 ### Fixed
