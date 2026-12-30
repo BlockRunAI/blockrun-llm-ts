@@ -88,7 +88,10 @@ export async function readReceiptEvent(body: ReadableStream<Uint8Array>): Promis
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return undefined;
+      if (done) {
+        const rest = pending + decoder.decode();
+        return rest && isReceiptBlock(rest) ? parseReceiptBlock(rest) : undefined;
+      }
       pending += decoder.decode(value, { stream: true });
       for (let match = EVENT_END.exec(pending); match; match = EVENT_END.exec(pending)) {
         const end = match.index + match[0].length;
