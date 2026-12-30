@@ -9,6 +9,9 @@
   instead of dropping them. The exported `OpenAIChatCompletionChoice`,
   `OpenAIChatCompletionChunk` and `ChatMessage` types declare `refusal` as an
   optional field.
+- `AnthropicClient`: `stream.abort()` and a per-request `signal` now cancel the
+  underlying request after the response headers have arrived, so an aborted
+  stream no longer stays open.
 
 ## [4.10.1] - 2026-12-13
 
