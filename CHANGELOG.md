@@ -2,8 +2,14 @@
 
 ## [Unreleased]
 
+## [4.10.2] - 2026-12-30
+
 ### Fixed
 
+- `chatCompletionStream` now honours the per-call `timeout` option on all of its
+  requests. It used the client-wide timeout before. (#160)
+- A stream that ends without a trailing newline no longer loses its last frame,
+  an error frame or the payment receipt event. (#162)
 - The OpenAI-compatible client now preserves `message.refusal` on non-streaming
   `chat.completions.create` responses and `delta.refusal` on streaming chunks
   instead of dropping them. The exported `OpenAIChatCompletionChoice`,
@@ -12,6 +18,10 @@
 - `AnthropicClient`: `stream.abort()` and a per-request `signal` now cancel the
   underlying request after the response headers have arrived, so an aborted
   stream no longer stays open.
+- With an account API key, a job reported as failed or cancelled on the last
+  poll now raises that failure (502) instead of a polling timeout (504). (#165)
+- `VoiceClient` adds the amount actually signed for a call to its session
+  spending, not a fixed $0.54. (#166)
 
 ## [4.10.1] - 2026-12-13
 
