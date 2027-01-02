@@ -58,9 +58,9 @@ export async function* readSseFrames<T>(
 
       for (const line of lines) {
         const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith("data: ")) continue;
+        if (!trimmed || !trimmed.startsWith("data:")) continue;
 
-        const data = trimmed.slice(6);
+        const data = trimmed.slice(5).replace(/^ /, "");
         if (data === "[DONE]") return;
 
         let frame: unknown;
