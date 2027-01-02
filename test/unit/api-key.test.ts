@@ -199,6 +199,22 @@ describe('account asynchronous jobs', () => {
       message: 'Account API job failed or was cancelled',
     });
   });
+  it.each(['TimeoutError', 'AbortError'] as const)('throws structured 504 APIError with poll_url when poll rejects with %s at deadline', async errorName => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(json({ id: 'job-1', status: 'queued', poll_url: '/api/v1/videos/generations/job-1' }, 202))
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(Date.now() + 10_000);
+        const err = new Error('signal timed out');
+        err.name = errorName;
+        throw err;
+      });
+    const failing = new VideoClient().generate('cat', { budgetMs: 6_000 }).catch(e => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await failing).toMatchObject({
+      statusCode: 504,
+      response: { poll_url: 'https://api.blockrun.ai/v1/videos/generations/job-1' },
+    });
+  });
 });
 
 describe('account transient retries', () => {
