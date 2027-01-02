@@ -179,6 +179,13 @@ export class ApiKeyAuth {
         const res = await this.fetch(url, { signal: AbortSignal.timeout(remaining) });
         data = await res.json() as Record<string, unknown>;
       } catch (err) {
+        if (
+          Date.now() >= deadline &&
+          err instanceof Error &&
+          (err.name === "TimeoutError" || err.name === "AbortError")
+        ) {
+          break;
+        }
         // The job is already submitted and already billed. A gateway hiccup on
         // one poll is not a reason to abandon it — keep asking until the
         // deadline. Auth, quota and not-found errors still fail immediately.
