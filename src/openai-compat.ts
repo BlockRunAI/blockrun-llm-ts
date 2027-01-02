@@ -160,11 +160,14 @@ class StreamingResponse implements AsyncIterable<OpenAIChatCompletionChunk> {
     try {
       while (true) {
         const { done, value } = await this.reader.read();
-        if (done) break;
+        if (done) {
+          this.buffer += this.decoder.decode();
+        } else {
+          this.buffer += this.decoder.decode(value, { stream: true });
+        }
 
-        this.buffer += this.decoder.decode(value, { stream: true });
         const lines = this.buffer.split("\n");
-        this.buffer = lines.pop() || "";
+        this.buffer = done ? "" : lines.pop() || "";
 
         for (const line of lines) {
           const trimmed = line.trim();
@@ -188,6 +191,8 @@ class StreamingResponse implements AsyncIterable<OpenAIChatCompletionChunk> {
           if (failure) throw failure;
           yield this.transformChunk(parsed);
         }
+
+        if (done) break;
       }
     } finally {
       this.reader.releaseLock();
