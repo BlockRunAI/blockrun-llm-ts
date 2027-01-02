@@ -78,4 +78,108 @@ describe("OpenAI-compatible streaming", () => {
     expect(refusalText).toBe("I cannot help with that.");
     expect(chunks.at(-1)?.choices[0]?.delta).not.toHaveProperty("refusal");
   });
+
+  it("flushes final SSE frame when stream ends without trailing newline", async () => {
+    const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
+    const internal = client as unknown as {
+      client: { chatCompletionStream: (...args: unknown[]) => Promise<Response> };
+    };
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('data: {"id":"c1","choices":[{"index":0,"delta":{"content":"final"}}]}')
+        );
+        controller.close();
+      },
+    });
+    vi.spyOn(internal.client, "chatCompletionStream").mockResolvedValue({
+      ok: true,
+      status: 200,
+      body,
+    } as unknown as Response);
+
+    const stream = await client.chat.completions.create({
+      model: "openai/gpt-5.2",
+      messages: [{ role: "user", content: "hi" }],
+      stream: true,
+    });
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]?.choices[0]?.delta.content).toBe("final");
+  });
+
+  it("throws StreamError for mid-stream failure frame at EOF without trailing newline", async () => {
+    const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
+    const internal = client as unknown as {
+      client: { chatCompletionStream: (...args: unknown[]) => Promise<Response> };
+    };
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"id":"err1","model":"error","choices":[{"index":0,"delta":{"content":"upstream failed"},"finish_reason":"error"}]}'
+          )
+        );
+        controller.close();
+      },
+    });
+    vi.spyOn(internal.client, "chatCompletionStream").mockResolvedValue({
+      ok: true,
+      status: 200,
+      body,
+    } as unknown as Response);
+
+    const stream = await client.chat.completions.create({
+      model: "openai/gpt-5.2",
+      messages: [{ role: "user", content: "hi" }],
+      stream: true,
+    });
+
+    await expect(async () => {
+      for await (const _chunk of stream) {
+        // consume stream
+      }
+    }).rejects.toThrow("upstream failed");
+  });
+
+  it("flushes split multi-byte UTF-8 sequence at EOF", async () => {
+    const client = new OpenAI({ privateKey: TEST_PRIVATE_KEY });
+    const internal = client as unknown as {
+      client: { chatCompletionStream: (...args: unknown[]) => Promise<Response> };
+    };
+    const encoder = new TextEncoder();
+    const prefix = encoder.encode('data: {"id":"c1","choices":[{"index":0,"delta":{"content":"');
+    const suffix = encoder.encode('"}}]}');
+    // Truncated 2-byte UTF-8 lead byte followed by JSON closing (flush emits replacement char).
+    const chunk1 = new Uint8Array(prefix.length + 1);
+    chunk1.set(prefix);
+    chunk1[prefix.length] = 0xc3;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(chunk1);
+        controller.enqueue(suffix);
+        controller.close();
+      },
+    });
+    vi.spyOn(internal.client, "chatCompletionStream").mockResolvedValue({
+      ok: true,
+      status: 200,
+      body,
+    } as unknown as Response);
+
+    const stream = await client.chat.completions.create({
+      model: "openai/gpt-5.2",
+      messages: [{ role: "user", content: "hi" }],
+      stream: true,
+    });
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]?.choices[0]?.delta.content).toBe("\uFFFD");
+  });
 });
